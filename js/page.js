@@ -73,7 +73,7 @@ function show(){
   $('seek').toggleAttribute('data-off',from==='mic');$('seek').disabled=from==='mic'||!media||!media.duration;
 }
 function describe(){
-  say(from==='tune'?(playing?'Playing a tune made in code, on a loop.':'A tune made in code. Press Play to hear it.')
+  say(from==='tune'?(playing?'Playing the built-in tune, on a loop.':'The built-in tune is ready. Press Play to hear it.')
     :from==='mic'?(playing?'Listening. Sing, whistle or play something.':'Press Play to start listening.')
     :file+(playing?'':' is ready. Press Play to hear it.')+(playing?'. Tap Your music again to choose another file.':''));
 }

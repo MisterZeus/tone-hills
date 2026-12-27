@@ -47,13 +47,13 @@ with sync_playwright() as pw:
         def moving():
             a = p.evaluate(HASH); p.wait_for_timeout(700); return p.evaluate(HASH) != a
         place = "[...document.querySelectorAll('#play button')].map(b=>{const r=b.getBoundingClientRect();return [r.x,r.y,r.width].map(Math.round)+''}).join(' ')"; p.evaluate('scrollTo(0,0)'); where = p.evaluate(place)
-        check(tag + ' starts paused on the coded music', on() == 'tune' and pp() == 'Play')
-        p.click('#pp'); p.wait_for_timeout(1500); check(tag + ' coded music plays', moving() and pp() == 'Pause', now())
+        check(tag + ' starts paused on the built-in tune', on() == 'tune' and pp() == 'Play')
+        p.click('#pp'); p.wait_for_timeout(1500); check(tag + ' built-in tune plays', moving() and pp() == 'Pause', now())
         p.click('#pp'); p.wait_for_timeout(700); check(tag + ' pause holds the picture', not moving() and pp() == 'Play')
         p.click('#mic'); check(tag + ' changing source while paused stays paused', on() == 'mic' and pp() == 'Play' and not moving(), now())
         p.click('#pp'); p.wait_for_timeout(1000); check(tag + ' microphone plays', moving() and pp() == 'Pause', now())
         p.click('#tune'); p.wait_for_timeout(1000); check(tag + ' changing source while playing keeps playing', on() == 'tune' and pp() == 'Pause' and moving(), now())
-        p.click('#mic'); p.click('#tune'); p.click('#mic'); p.click('#tune'); p.wait_for_timeout(1500); check(tag + ' quick changes settle on the last one', on() == 'tune' and pp() == 'Pause' and moving() and 'made in code' in now(), now())
+        p.click('#mic'); p.click('#tune'); p.click('#mic'); p.click('#tune'); p.wait_for_timeout(1500); check(tag + ' quick changes settle on the last one', on() == 'tune' and pp() == 'Pause' and moving() and 'built-in tune' in now(), now())
         spot = p.evaluate("seek.value*1")
         with p.expect_file_chooser() as fc: p.click('#own')
         check(tag + ' cancelling the file picker changes nothing', on() == 'tune' and pp() == 'Pause')
