@@ -231,19 +231,6 @@ static double exponential(double x){
   return sum;
 }
 
-/* The sine and cosine of an angle from 0 to pi, by the usual series. */
-static void sine_and_cosine(double angle, double *sine, double *cosine){
-  double cosine_term=1, sine_term=angle, squared=angle*angle;
-  *sine=angle;
-  *cosine=1;
-  for(int i=1; i<14; i++){
-    cosine_term*=-squared/((2*i-1)*(2*i));
-    *cosine+=cosine_term;
-    sine_term*=-squared/((2*i)*(2*i+1));
-    *sine+=sine_term;
-  }
-}
-
 /* A quick log to base 2, for x above 0. A float is stored as 2^exponent * (1 to 2): the exponent is
  * read straight from its bits, and a curve fitted to log2 deals with the rest. */
 static float log_base_2(float x){
@@ -374,7 +361,7 @@ TH_API(th_set_hearing_match) void th_set_hearing_match(float amount){
 
   /* move the gain control to where it would have settled */
   float overall_change=loudest_after/loudest_before;
-  float long_gain_change=power(overall_change,-.33f);      /* see long_gain in update_gain() */
+  float long_gain_change=power(overall_change,-.33f);      /* see long_gain in analyse_step() */
   th.overall_level*=overall_change;
   th.long_level*=overall_change;
   for(int region=0; region<REGIONS; region++)
@@ -419,8 +406,16 @@ TH_API(th_init) void th_init(float sample_rate){
      * Each new sample nudges it. Nudges in time with it add up; others cancel out. */
     double shrink=exponential(-3.14159265*width/sample_rate);
     double angle=6.283185307179586*hz/sample_rate;
-    double sine, cosine;
-    sine_and_cosine(angle,&sine,&cosine);
+
+    /* the sine and cosine of the angle, by the usual series */
+    double sine=angle, cosine=1, sine_term=angle, cosine_term=1, squared=angle*angle;
+    for(int i=1; i<14; i++){
+      cosine_term*=-squared/((2*i-1)*(2*i));
+      cosine+=cosine_term;
+      sine_term*=-squared/((2*i)*(2*i+1));
+      sine+=sine_term;
+    }
+
     th.turn_real[band]=(float)(shrink*cosine);
     th.turn_imag[band]=(float)(shrink*sine);
     th.input_gain[band]=(float)(1-shrink);
@@ -474,42 +469,6 @@ static void run_resonators(int first, int count, int ears){
       *(float8*)(state[SECOND_IMAG]+band)=imag2;
     }
   }
-}
-
-/* How loud each band is now, from how far its resonator swings. */
-static void measure_loudness(void){
-  for(int band=0; band<BANDS; band++){
-    float left_real=th.resonators[0][SECOND_REAL][band], left_imag=th.resonators[0][SECOND_IMAG][band];
-    float right_real=th.resonators[1][SECOND_REAL][band], right_imag=th.resonators[1][SECOND_IMAG][band];
-    float rate=th.energy_rate[band];
-    th.energy[0][band]+=rate*(left_real*left_real+left_imag*left_imag-th.energy[0][band]);
-    th.energy[1][band]+=rate*(right_real*right_real+right_imag*right_imag-th.energy[1][band]);
-    th.loudness[band]=th.weight[band]*square_root(.5f*(th.energy[0][band]+th.energy[1][band])+1e-20f);
-  }
-}
-
-/* Gain control, so that quiet and loud sound both fill the picture. It keeps track of how loud things have been
- * overall, in each region, and very slowly for the whole piece. Returns the gain for the whole piece. */
-static float update_gain(void){
-  float loudest_in[REGIONS]={0}, loudest=0;
-  for(int band=0; band<BANDS; band++){
-    int region=nearest_region(band);
-    loudest_in[region]=larger(loudest_in[region],th.loudness[band]);
-    loudest=larger(loudest,th.loudness[band]);
-  }
-
-  /* quick to notice loud sound, slow to forget it */
-  float rise=glide_rate(.03f), fall=glide_rate(2.5f);
-  th.overall_level+=(loudest>th.overall_level ? rise : fall)*(loudest-th.overall_level);
-  for(int region=0; region<REGIONS; region++){
-    float now=loudest_in[region];
-    th.region_level[region]+=(now>th.region_level[region] ? rise : fall)*(now-th.region_level[region]);
-  }
-
-  /* pauses don't count towards the level of the whole piece */
-  if(loudest>.0015f) th.long_level+=glide_rate(loudest>th.long_level ? 3.f : 12.f)*(loudest-th.long_level);
-  float long_gain=1.15f*power(larger(th.long_level,.003f),-.33f);
-  return long_gain;
 }
 
 /* Turn loudness into the heights of the hills, and work out newness, side and beats. */
@@ -622,37 +581,31 @@ static void update_peaks(void){
 
 /* ======================== Harmony ======================== */
 
-/* Is this peak a real note?
+/* Join each note to the nearest one above that harmonises with it.
  *
  * Noise is full of passing bumps, and some always happen to be a third or a fifth apart. But they are shallow and
  * jump about, while notes stand clear and move smoothly, even with vibrato. So a peak has to earn its place, and
  * keeps it until it is clearly gone. Bass resonators are slow, so noise changes slowly there too, and looks more like
  * a note: low peaks have to last longer, about 0.3 s at 50 Hz. Tuned with a recording made on a train. */
-static int looks_like_a_note(const Peak *peak){
-  float score=peak->clearness-.6f*peak->jerkiness-.05f*peak->wander;
-  float score_needed=peak->is_note ? .1f : .2f;
-  return peak->age>=th.steps_to_trust[(int)peak->position] && score>score_needed;
-}
-
-/* Do two notes this many semitones apart sound smooth together? */
-static int is_consonant(float semitones){
-  /* minor third, major third, fourth, fifth, minor sixth, major sixth, octave */
-  static const float SMOOTH[]={3,4,5,7,8,9,12};
-  int found=0;
-  for(int i=0; i<7; i++) if(magnitude(semitones-SMOOTH[i])<.32f) found=1;
-  return found;
-}
-
-/* Join each note to the nearest one above that harmonises with it. */
 static void update_harmony(void){
+  /* two notes this many semitones apart sound smooth together:
+   * minor third, major third, fourth, fifth, minor sixth, major sixth, octave */
+  static const float SMOOTH[]={3,4,5,7,8,9,12};
+
   /* list the real notes, lowest first */
   Peak *notes[MAX_PEAKS];
   int note_count=0;
   for(int i=0; i<MAX_PEAKS; i++){
     Peak *peak=&th.peaks[i];
     peak->harmonising=0;
-    peak->is_note=looks_like_a_note(peak);
+
+    /* is it a real note? */
+    float score=peak->clearness-.6f*peak->jerkiness-.05f*peak->wander;
+    float score_needed=peak->is_note ? .1f : .2f;
+    peak->is_note=peak->age>=th.steps_to_trust[(int)peak->position] && score>score_needed;
     if(!peak->is_note || !(peak->strength>.075f)) continue;
+
+    /* put it in its place in the list */
     int place=note_count++;
     while(place>0 && notes[place-1]->position>peak->position){ notes[place]=notes[place-1]; place--; }
     notes[place]=peak;
@@ -663,7 +616,11 @@ static void update_harmony(void){
     Peak *low=notes[i], *high=notes[j];
     float semitones=(high->position-low->position)/BANDS_PER_SEMITONE;
     if(semitones>12.4f) break;
-    if(!is_consonant(semitones)) continue;
+
+    int smooth=0;
+    for(int k=0; k<7; k++) if(magnitude(semitones-SMOOTH[k])<.32f) smooth=1;
+    if(!smooth) continue;
+
     low->harmonising=high->harmonising=1;
     for(int band=(int)(low->position+.5f); band<=(int)(high->position+.5f); band++) target[band]=1;
     break;
@@ -767,8 +724,47 @@ static float peak_brightness(const Peak *peak, float boost){
   return limit_0_to_1(peak->strength*boost)*limit_0_to_1((peak->age-5)/8.f);
 }
 
-/* Save the present moment as a line of history. */
-static void remember_line(void){
+/* Everything that happens each HOP samples. */
+static void analyse_step(void){
+  /* --- Loudness: how loud each band is now, from how far its resonator swings --- */
+  for(int band=0; band<BANDS; band++){
+    float left_real=th.resonators[0][SECOND_REAL][band], left_imag=th.resonators[0][SECOND_IMAG][band];
+    float right_real=th.resonators[1][SECOND_REAL][band], right_imag=th.resonators[1][SECOND_IMAG][band];
+    float rate=th.energy_rate[band];
+    th.energy[0][band]+=rate*(left_real*left_real+left_imag*left_imag-th.energy[0][band]);
+    th.energy[1][band]+=rate*(right_real*right_real+right_imag*right_imag-th.energy[1][band]);
+    th.loudness[band]=th.weight[band]*square_root(.5f*(th.energy[0][band]+th.energy[1][band])+1e-20f);
+  }
+
+  /* --- Gain control, so that quiet and loud sound both fill the picture ---
+   * It keeps track of how loud things have been overall, in each region, and very slowly for the whole piece. */
+  float loudest_in[REGIONS]={0}, loudest=0;
+  for(int band=0; band<BANDS; band++){
+    int region=nearest_region(band);
+    loudest_in[region]=larger(loudest_in[region],th.loudness[band]);
+    loudest=larger(loudest,th.loudness[band]);
+  }
+
+  /* quick to notice loud sound, slow to forget it */
+  float rise=glide_rate(.03f), fall=glide_rate(2.5f);
+  th.overall_level+=(loudest>th.overall_level ? rise : fall)*(loudest-th.overall_level);
+  for(int region=0; region<REGIONS; region++){
+    float now=loudest_in[region];
+    th.region_level[region]+=(now>th.region_level[region] ? rise : fall)*(now-th.region_level[region]);
+  }
+
+  /* pauses don't count towards the level of the whole piece */
+  if(loudest>.0015f) th.long_level+=glide_rate(loudest>th.long_level ? 3.f : 12.f)*(loudest-th.long_level);
+  float long_gain=1.15f*power(larger(th.long_level,.003f),-.33f);
+
+  /* --- The picture's ingredients --- */
+  update_heights(long_gain);
+  update_peaks();
+  update_harmony();
+  if(th.step_count%STEPS_PER_NOTE==0) update_expected();
+
+  /* --- History: save this moment as a line, every second step --- */
+  if(!(th.step_count++&1)) return;
   u32 slot=th.line_count++%HISTORY_LINES;
   u8 (*line)[LINE_VALUES]=th.lines[slot];
 
@@ -794,17 +790,6 @@ static void remember_line(void){
   th.line_pixels_for[slot]=-1;
   th.line_pulses[slot][0]=(u8)(255*th.bass_pulse);
   th.line_pulses[slot][1]=(u8)(255*th.treble_pulse);
-}
-
-/* Everything that happens each HOP samples. */
-static void analyse_step(void){
-  measure_loudness();
-  float long_gain=update_gain();
-  update_heights(long_gain);
-  update_peaks();
-  update_harmony();
-  if(th.step_count%STEPS_PER_NOTE==0) update_expected();
-  if(th.step_count++&1) remember_line();      /* every second step */
 }
 
 /* Listen to the first `count` samples now in th_input(0) and th_input(1), up to MAX_INPUT. */
@@ -875,43 +860,43 @@ static void forget_line_pixels(void){
   for(int slot=0; slot<HISTORY_LINES; slot++) th.line_pixels_for[slot]=-1;
 }
 
-/* Turn one colour round the colour wheel. */
-static void turn_colour(const float *from, float *to, float degrees, float most_light){
-  float r=from[0], g=from[1], b=from[2];
-  if(degrees==0){ to[0]=r; to[1]=g; to[2]=b; return; }
-
-  /* the wheel has six parts: red at 0, green at 2, blue at 4 */
-  float highest=larger(r,larger(g,b)), lowest=smaller(r,smaller(g,b)), range=highest-lowest, hue;
-  if(b>=r && b>=g) hue=4+(r-g)/range;
-  else if(r>=g) hue=(g-b)/range;
-  else hue=2+(b-r)/range;
-  hue+=degrees/60;
-  while(hue<0) hue+=6;
-  while(hue>=6) hue-=6;
-
-  /* each channel is full within 1 of its own place on the wheel, and gone by 2 */
-  for(int channel=0; channel<3; channel++){
-    float distance=hue-2*channel;
-    if(distance>3) distance-=6;
-    if(distance<-3) distance+=6;
-    to[channel]=lowest+range*limit_0_to_1(2-magnitude(distance));
-  }
-
-  /* how bright it looks, by the usual formula for screens; tone it down if that is too much */
-  float light=.2126f*power(to[0]/255,2.2f)+.7152f*power(to[1]/255,2.2f)+.0722f*power(to[2]/255,2.2f);
-  if(light>most_light){
-    float scale=power(most_light/light,.4545f);
-    for(int channel=0; channel<3; channel++) to[channel]*=scale;
-  }
-}
-
 /* Turn every colour the same number of degrees round the colour wheel. Yellows and greens look far
  * brighter than blue, so they are toned down to keep the white tips clear. */
 TH_API(th_set_hue) void th_set_hue(float degrees){
   while(degrees<0) degrees+=360;
   while(degrees>=360) degrees-=360;
-  for(int layer=0; layer<LAYERS; layer++) for(int place=0; place<PLACES; place++)
-    turn_colour(ORIGINAL_COLOURS[layer][place],colours[layer][place],degrees,place==MIDDLE ? .34f : .62f);
+  for(int layer=0; layer<LAYERS; layer++) for(int place=0; place<PLACES; place++){
+    const float *from=ORIGINAL_COLOURS[layer][place];
+    float *to=colours[layer][place];
+    float r=from[0], g=from[1], b=from[2];
+    if(degrees==0){ to[0]=r; to[1]=g; to[2]=b; continue; }
+
+    /* the wheel has six parts: red at 0, green at 2, blue at 4 */
+    float highest=larger(r,larger(g,b)), lowest=smaller(r,smaller(g,b)), range=highest-lowest, hue;
+    if(b>=r && b>=g) hue=4+(r-g)/range;
+    else if(r>=g) hue=(g-b)/range;
+    else hue=2+(b-r)/range;
+    hue+=degrees/60;
+    while(hue<0) hue+=6;
+    while(hue>=6) hue-=6;
+
+    /* each channel is full within 1 of its own place on the wheel, and gone by 2 */
+    for(int channel=0; channel<3; channel++){
+      float distance=hue-2*channel;
+      if(distance>3) distance-=6;
+      if(distance<-3) distance+=6;
+      to[channel]=lowest+range*limit_0_to_1(2-magnitude(distance));
+    }
+
+    /* how bright it looks, by the usual formula for screens; tone it down if that is too much */
+    float light=.2126f*power(to[0]/255,2.2f)+.7152f*power(to[1]/255,2.2f)+.0722f*power(to[2]/255,2.2f);
+    float most_light=place==MIDDLE ? .34f : .62f;
+    if(light>most_light){
+      float scale=power(most_light/light,.4545f);
+      for(int channel=0; channel<3; channel++) to[channel]*=scale;
+    }
+  }
+
   colours_ready=1;
   forget_line_pixels();
 }
@@ -992,7 +977,11 @@ static void mark_columns(View v, float *columns, float band, float half_width, f
       columns[x]=larger(columns[x],brightness*limit_0_to_1(half_width-magnitude(x-middle)+.5f)*scale);
 }
 
-static void mark_peaks_and_expected_notes(View v){
+/* The upper part of the picture: hills, glow, peak marks, brackets, expected notes and flashes. */
+static void draw_hills(View v){
+  prepare_columns(v);
+
+  /* --- Mark the columns of the peaks and the expected notes --- */
   for(int i=0; i<MAX_PEAKS; i++){
     const Peak *peak=&th.peaks[i];
     if(!(peak->age>5 && peak->strength>0)) continue;
@@ -1005,10 +994,8 @@ static void mark_peaks_and_expected_notes(View v){
     float half_width=larger(1.5f,v.pixels_per_band*1.5f);
     mark_columns(v,th.column_expected,s*BANDS_PER_SEMITONE,half_width,limit_0_to_1((th.expected[s]-.12f)*2.2f),1);
   }
-}
 
-/* Work out the glow behind the hills, which is the same on every row. Returns the height of the tallest hill. */
-static float prepare_glow(View v){
+  /* --- The glow behind the hills, which is the same on every row --- */
   float tallest=0;
   for(int x=0; x<v.width; x++){
     float side=th.column_side[x], left=larger(0,-side), right=larger(0,side), glow=0;
@@ -1023,72 +1010,8 @@ static float prepare_glow(View v){
       4+glow*colour_for(GLOW,1,left,right),
       12+glow*colour_for(GLOW,2,left,right));
   }
-  return tallest;
-}
 
-/* Draw one row of the expected notes, as pale marks along the top. */
-static void draw_expected_row(View v, u32 *row){
-  for(int x=v.edge; x<v.width-v.edge; x++) if(th.column_expected[x]>0){
-    float light=th.column_expected[x];
-    u32 p=row[x];
-    row[x]=pixel(red_of(p)+light*125,green_of(p)+light*150,blue_of(p)+light*105);
-  }
-}
-
-/* Draw one row, `y` from the top, of the peak marks and the brackets that join them. */
-static void draw_peak_row(View v, u32 *row, int y){
-  int show_peaks=v.features&TH_PEAKS, show_harmony=v.features&TH_HARMONY;
-  int in_bracket=y<v.top_strip+v.thickness;          /* the bar along the top of a bracket */
-  int in_bracket_end=y<v.top_strip*1.35f;            /* the short legs that point to its notes */
-
-  for(int x=v.edge; x<v.width-v.edge; x++){
-    u32 p=row[x];
-    float r=red_of(p), g=green_of(p), b=blue_of(p);
-    if(show_peaks && th.column_peak[x]>0){
-      float light=smaller(th.column_peak[x],1)*150;
-      r+=light; g+=light; b+=light*.7f;
-    }
-    if(show_harmony && in_bracket){
-      float light=th.column_harmony[x]*225;
-      r=larger(r,light); g=larger(g,light); b=larger(b,light);
-    }
-    if(show_harmony && in_bracket_end && th.column_peak[x]>1) r=g=b=225;
-    row[x]=pixel(r,g,b);
-  }
-}
-
-/* Draw one row of the hills, `up` pixels above the ground. */
-static void draw_hill_row(View v, u32 *row, float up){
-  for(int x=v.edge; x<v.width-v.edge; x++){
-    if(up<=th.column_plain_top[x]){ row[x]=th.column_colour[x]; continue; }
-    float top=th.column_height[x], settled=th.column_settled[x];
-    if(top<up-1) continue;
-
-    /* how much of this pixel the hill covers, 0 to 1 */
-    float cover=limit_0_to_1((top-up)*th.column_softness[x]+.5f);
-    if(cover<=0) continue;
-
-    float side=th.column_side[x], left=larger(0,-side), right=larger(0,side);
-    float r=colour_for(HILLS,0,left,right), g=colour_for(HILLS,1,left,right), b=colour_for(HILLS,2,left,right);
-
-    /* turn white from the settled height up to the top */
-    float white=limit_0_to_1((up-settled)/(top-settled+1.5f));
-    white=white*(1.6f-.6f*white);
-    r+=white*(250-r);
-    g+=white*(250-g);
-    b+=white*(255-b);
-
-    u32 p=row[x];
-    float behind_r=red_of(p), behind_g=green_of(p), behind_b=blue_of(p);
-    row[x]=pixel(behind_r+cover*(r-behind_r),behind_g+cover*(g-behind_g),behind_b+cover*(b-behind_b));
-  }
-}
-
-/* The upper part of the picture: hills, glow, peak marks, brackets, expected notes and flashes. */
-static void draw_hills(View v){
-  prepare_columns(v);
-  mark_peaks_and_expected_notes(v);
-  float tallest=prepare_glow(v);
+  /* --- Draw it, row by row from the top --- */
   float bass=(v.features&TH_PULSES) ? th.bass_pulse : 0, treble=(v.features&TH_PULSES) ? th.treble_pulse : 0;
 
   for(int y=0; y<v.ground; y++){
@@ -1096,13 +1019,68 @@ static void draw_hills(View v){
     float up=v.ground-y-.5f;      /* height of the middle of this row above the ground */
     __builtin_memcpy(row,th.column_glow,(unsigned long)v.width*4);
 
+    /* flashes at the sides */
     if(v.edge && up<v.height*.08f) for(int x=0; x<v.edge; x++){
       row[x]=pixel(bass*215+3,bass*215+4,bass*215+12);
       row[v.width-1-x]=pixel(treble*215+3,treble*215+4,treble*215+12);
     }
-    if((v.features&TH_EXPECTED) && y<v.top_strip) draw_expected_row(v,row);
-    if((v.features&(TH_PEAKS|TH_HARMONY)) && y>=v.top_strip && y<v.top_strip*1.6f) draw_peak_row(v,row,y);
-    if(up<=tallest+1) draw_hill_row(v,row,up);
+
+    /* the expected notes, as pale marks along the top */
+    if((v.features&TH_EXPECTED) && y<v.top_strip){
+      for(int x=v.edge; x<v.width-v.edge; x++) if(th.column_expected[x]>0){
+        float light=th.column_expected[x];
+        u32 p=row[x];
+        row[x]=pixel(red_of(p)+light*125,green_of(p)+light*150,blue_of(p)+light*105);
+      }
+    }
+
+    /* the peak marks, and the brackets that join them */
+    if((v.features&(TH_PEAKS|TH_HARMONY)) && y>=v.top_strip && y<v.top_strip*1.6f){
+      int show_peaks=v.features&TH_PEAKS, show_harmony=v.features&TH_HARMONY;
+      int in_bracket=y<v.top_strip+v.thickness;          /* the bar along the top of a bracket */
+      int in_bracket_end=y<v.top_strip*1.35f;            /* the short legs that point to its notes */
+
+      for(int x=v.edge; x<v.width-v.edge; x++){
+        u32 p=row[x];
+        float r=red_of(p), g=green_of(p), b=blue_of(p);
+        if(show_peaks && th.column_peak[x]>0){
+          float light=smaller(th.column_peak[x],1)*150;
+          r+=light; g+=light; b+=light*.7f;
+        }
+        if(show_harmony && in_bracket){
+          float light=th.column_harmony[x]*225;
+          r=larger(r,light); g=larger(g,light); b=larger(b,light);
+        }
+        if(show_harmony && in_bracket_end && th.column_peak[x]>1) r=g=b=225;
+        row[x]=pixel(r,g,b);
+      }
+    }
+
+    /* the hills */
+    if(up>tallest+1) continue;
+    for(int x=v.edge; x<v.width-v.edge; x++){
+      if(up<=th.column_plain_top[x]){ row[x]=th.column_colour[x]; continue; }
+      float top=th.column_height[x], settled=th.column_settled[x];
+      if(top<up-1) continue;
+
+      /* how much of this pixel the hill covers, 0 to 1 */
+      float cover=limit_0_to_1((top-up)*th.column_softness[x]+.5f);
+      if(cover<=0) continue;
+
+      float side=th.column_side[x], left=larger(0,-side), right=larger(0,side);
+      float r=colour_for(HILLS,0,left,right), g=colour_for(HILLS,1,left,right), b=colour_for(HILLS,2,left,right);
+
+      /* turn white from the settled height up to the top */
+      float white=limit_0_to_1((up-settled)/(top-settled+1.5f));
+      white=white*(1.6f-.6f*white);
+      r+=white*(250-r);
+      g+=white*(250-g);
+      b+=white*(255-b);
+
+      u32 p=row[x];
+      float behind_r=red_of(p), behind_g=green_of(p), behind_b=blue_of(p);
+      row[x]=pixel(behind_r+cover*(r-behind_r),behind_g+cover*(g-behind_g),behind_b+cover*(b-behind_b));
+    }
   }
 }
 
