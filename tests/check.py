@@ -1,6 +1,6 @@
 """Browser checks. Run: python3 tests/check.py   (needs Playwright for Python)
 Set AXE=/path/to/axe.min.js to include the accessibility checks."""
-import io, math, mimetypes, os, pathlib, struct, sys, wave
+import io, math, mimetypes, os, pathlib, re, struct, sys, wave
 from playwright.sync_api import sync_playwright
 
 ROOT, BASE = pathlib.Path(__file__).resolve().parent.parent, 'https://greeky.org/tone-hills/'
@@ -19,7 +19,13 @@ def serve(route):
     if not url.startswith(BASE): return route.abort()
     f = ROOT / (url[len(BASE):] or 'index.html')
     if not f.is_file(): return route.fulfill(status=404)
-    route.fulfill(body=f.read_bytes(), content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+    send(route, f.read_bytes(), mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+
+def send(route, body, kind):               # in parts if asked, as GitHub Pages does, so that sound can be streamed
+    m = re.match(r'bytes=(\d+)-(\d*)', route.request.headers.get('range', ''))
+    if not m: return route.fulfill(body=body, content_type=kind, headers={'Accept-Ranges': 'bytes'})
+    a, z = int(m[1]), min(int(m[2] or len(body)), len(body) - 1)
+    route.fulfill(status=206, body=body[a:z + 1], content_type=kind, headers={'Accept-Ranges': 'bytes', 'Content-Range': f'bytes {a}-{z}/{len(body)}'})
 
 def beep(seconds=3):
     b = io.BytesIO(); w = wave.open(b, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
@@ -133,19 +139,23 @@ with sync_playwright() as pw:
         def sounds(route):
             u = route.request.url.split('?')[0]
             if '/sounds/' not in u: return serve(route)
-            asked.append(u.rsplit('.', 1)[1])
+            name = u.rsplit('/', 1)[1]; name in asked or asked.append(name)
             if how == 'nothing': return route.abort()
-            if u.endswith('.m4a'): return route.fulfill(body=beep(8), content_type='audio/mp4')
+            if u.endswith('.m4a'): return send(route, beep(8), 'audio/mp4')
             return route.fulfill(body=b'broken', content_type='audio/ogg') if how == 'broken opus' else serve(route)
         p.route('**/*', sounds)
         if how == 'no opus': p.add_init_script("HTMLMediaElement.prototype.canPlayType=t=>t.includes('ogg')?'':'maybe'")
-        p.goto(BASE); p.wait_for_timeout(1500); want = {'normal': ['opus'], 'no opus': ['m4a'], 'broken opus': ['opus', 'm4a'], 'nothing': ['opus', 'm4a']}[how]
-        check('orchestra, ' + how + ': fetches only what it needs', asked == want, asked); p.click('#pp'); p.wait_for_timeout(900)
+        p.goto(BASE); p.wait_for_timeout(1500); kinds = {'normal': ['opus'], 'no opus': ['m4a'], 'broken opus': ['opus', 'm4a'], 'nothing': ['opus', 'm4a']}[how]
+        check('orchestra, ' + how + ': opens with only the still', asked == ['still.' + k for k in kinds], asked); p.click('#pp'); p.wait_for_timeout(1500)
+        check('orchestra, ' + how + ': then fetches the music', asked == [n + k for n in ('still.', 'orchestra.') for k in kinds], asked)
         if how == 'nothing':
             check('orchestra, nothing: says so', "couldn't be loaded" in p.text_content('#now') and p.text_content('#pp') == 'Play', p.text_content('#now')); p.unroute('**/*'); p.route('**/*', serve); p.click('#pp'); p.wait_for_timeout(900); check('and trying again works', p.text_content('#pp') == 'Pause', p.text_content('#now'))
         else:
             check('orchestra, ' + how + ': plays', p.text_content('#pp') == 'Pause' and p.evaluate('seek.value*1') > 0, p.text_content('#now'))
-        if how == 'normal': p.wait_for_timeout(8500); check('the orchestra loops', p.text_content('#pp') == 'Pause' and p.evaluate('seek.value*1') < 700, p.evaluate('seek.value'))
+        if how == 'normal':
+            check('the stated length is right', p.evaluate("new Promise(r=>{const a=new Audio(tune.dataset.opus);a.onloadedmetadata=()=>r(Math.abs(a.duration-tune.dataset.length))})") < .05)
+            p.evaluate("seek.value=980;seek.dispatchEvent(new Event('input'));seek.dispatchEvent(new Event('change'))"); p.wait_for_timeout(4500); check('the orchestra loops', p.text_content('#pp') == 'Pause' and 0 < p.evaluate('seek.value*1') < 100, p.evaluate('seek.value'))
+            p.click('#pp'); p.reload(); p.wait_for_timeout(1000); check('its place is shown before it is fetched', 0 < p.evaluate('seek.value*1') < 100 and p.is_enabled('#seek'), p.evaluate('seek.value'))
         check('orchestra, ' + how + ': no errors', not errs, errs); c.close()
     c = b.new_context(); p = c.new_page(); p.route('**/*', serve); p.add_init_script('delete window.WebAssembly;delete window.Worker'); p.goto(BASE); p.wait_for_timeout(1500)
     check('blocked WebAssembly is explained', 'NoScript' in p.text_content('#now'), p.text_content('#now')); check('and the buttons are off', p.is_disabled('#pp'))

@@ -2,7 +2,7 @@
 
 > A free, real-time sound visualiser that runs in the browser. It draws sound the way people hear it, as glowing hills over a flowing history. No sign-up, and sounds are never uploaded.
 
-Play a short clip of an orchestra (Beethoven's Egmont overture), open an audio file, or use the microphone.
+Play an orchestra (the finale of Beethoven's Egmont overture), open an audio file, or use the microphone.
 
 ## What the picture shows
 

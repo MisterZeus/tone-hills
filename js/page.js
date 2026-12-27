@@ -98,8 +98,12 @@ async function audio(){
   rate=ctx.sampleRate;
 }
 /* Play/Pause and the choice of source are separate: changing source keeps playing if it was playing, and stays paused if not. */
-let tuneUrl='',file=null,turn=0,fresh=true;
-const at={tune:+saved.spot||0,own:0},len={tune:0,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
+let file=null,turn=0,fresh=true;
+/* The orchestra, as Opus where the browser can play it, and as AAC for older iPhones and Safari. */
+const OPUS=!!new Audio().canPlayType('audio/ogg; codecs=opus'),TUNES=(OPUS?['opus','aac']:['aac']).map(k=>new URL($('tune').dataset[k],location).href);
+let tuneUrl=TUNES[0];
+const at={tune:+saved.spot||0,own:0},len={tune:+$('tune').dataset.length,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
+if(at.tune>=len.tune)at.tune=0;
 /* Browsers never reveal where a file is stored, so the song itself is kept, in this browser's own storage.
    Its name and place are in localStorage too, so that the page can open showing them without waiting. */
 const LIMIT=100e6,SONG='tone-hills-song';
@@ -135,7 +139,7 @@ function show(){
   size();awake();                            /* a paused picture is always drawn at full sharpness */
   $('pp').textContent=from==='mic'?(playing?'Mic Off':'Mic On'):playing?'Pause':'Play';   /* what a tap will do */
   for(const k in BTN)BTN[k].setAttribute('aria-pressed',k===from);
-  $('seek').toggleAttribute('data-off',from==='mic');if(loaded())len[from]=media.duration;
+  $('seek').toggleAttribute('data-off',from==='mic');if(loaded()&&isFinite(media.duration))len[from]=media.duration;
   $('seek').disabled=!len[from];if(!playing)$('seek').value=len[from]?1000*at[from]/len[from]:0;
 }
 function describe(){
@@ -170,16 +174,23 @@ async function start(){
       stream=s;src=ctx.createMediaStreamSource(s);src.connect(tap);s.getTracks()[0].onended=()=>{if(stream===s){halt();stopped('The microphone was disconnected.')}};
     }catch(e){if(mine===turn)stopped(e&&e.name==='NotFoundError'?'No microphone was found.':"The microphone isn't available here. If you're in the Claude app, open this page in a browser, or check the microphone permission.");return}
   }else{
-    if(from==='tune'&&!tuneUrl){say('Fetching the orchestra…');try{await orchestra()}catch{if(mine===turn)stopped("The orchestra couldn't be loaded. Check your connection, then press Play to try again.");return}if(mine!==turn)return}
     if(from==='own'&&!url){say('Opening your music…');await restored;if(mine!==turn||!url)return}
     if(!media){media=new Audio();mediaNode=ctx.createMediaElementSource(media);mediaNode.connect(tap);mediaNode.connect(ctx.destination);
       media.onloadedmetadata=show;
       media.onended=()=>{at.own=0;fresh=true;stopped()};
       media.onpause=()=>{if(playing&&from!=='mic'&&media.paused&&!media.ended){at[from]=media.currentTime;stopped()}};      /* paused from outside, such as by unplugged headphones */
-      media.onerror=()=>{if(from==='tune'){turn++;stopped("This browser can't play the orchestra. Try the microphone or your own music.")}if(from==='own'){forget();file=null;at.own=0;turn++;stopped("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}}
-    const u=from==='tune'?tuneUrl:url;
-    if(media.src!==u){media.src=u;media.loop=from==='tune';media.currentTime=at[from]}
-    try{await media.play()}catch(e){if(mine===turn&&!media.error)stopped(e.name==='NotAllowedError'?'Press Play to start.':'');return}
+      media.onerror=()=>{if(from==='tune'&&playing){turn++;stopped("The orchestra stopped arriving. Check your connection, then press Play to carry on.")}if(from==='own'){forget();file=null;at.own=0;turn++;stopped("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}}
+    for(;;){
+      const u=from==='tune'?tuneUrl:url;
+      if(media.src!==u||media.error){if(from==='tune')say('Fetching the orchestra…');media.src=u;media.loop=from==='tune';media.currentTime=at[from]}
+      try{await media.play();break}catch(e){
+        if(mine!==turn)return;
+        if(!media.error)return stopped(e.name==='NotAllowedError'?'Press Play to start.':'');
+        if(from!=='tune')return;             /* onerror has explained it */
+        tuneUrl=TUNES[TUNES.indexOf(tuneUrl)+1]||'';          /* try the other copy */
+        if(!tuneUrl){tuneUrl=TUNES[0];return stopped("The orchestra couldn't be loaded. Check your connection, then press Play to try again.")}
+      }
+    }
     if(mine!==turn)return;
   }
   if(fresh){flush();E.th_init(rate);fresh=false}
@@ -224,21 +235,12 @@ pic.onpointermove=pic.onpointerdown=point;pic.onpointerleave=()=>$('read').textC
 if(document.fullscreenEnabled){$('full').onclick=()=>$('stage').requestFullscreen().catch(()=>$('full').hidden=true)}else $('full').hidden=true;
 
 /* start */
-/* The orchestra, as Opus where the browser can play it, and as AAC for older iPhones and Safari.
-   It is unpacked once, both to draw the opening still and to prove that this browser can read it. */
+/* The opening still comes from its own short clip, so that the page opens quickly and the music is only fetched if someone plays it. */
 const unpack=data=>new Promise((ok,no)=>{const c=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,1,48000),p=c.decodeAudioData(data,ok,no);if(p&&p.catch)p.catch(no)});
-async function load(){
-  const {opus,aac}=$('tune').dataset,order=new Audio().canPlayType('audio/ogg; codecs=opus')?[opus,aac]:[aac];
-  for(const u of order)try{
-    const f=await fetch(u);if(!f.ok)continue;
-    const data=await f.arrayBuffer(),type=u===opus?'audio/ogg':'audio/mp4',copy=data.slice(0),sound=await unpack(data);
-    len.tune=sound.duration;if(at.tune>=len.tune)at.tune=0;tuneUrl=URL.createObjectURL(new Blob([copy],{type}));return sound;
-  }catch{}
-  throw Error('no playable copy');
+async function still(){
+  const {stillOpus,stillAac}=$('tune').dataset;
+  for(const u of OPUS?[stillOpus,stillAac]:[stillAac])try{const f=await fetch(u);if(f.ok)return await unpack(await f.arrayBuffer())}catch{}
 }
-let loading=null;
-const orchestra=()=>loading||(loading=load().catch(e=>{loading=null;throw e}));   /* a failed try can be tried again */
-orchestra().catch(()=>{});
 (async()=>{
   try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
   catch{
@@ -249,8 +251,8 @@ orchestra().catch(()=>{});
   show();if(from!=='tune'||at.tune>.1)describe();
   hear();hue();const o=new ResizeObserver(size);o.observe(pic);size();requestAnimationFrame(loop);
   /* a still from the orchestra, worked out in short slices so that nothing freezes */
-  let t;try{t=await orchestra()}catch{return}
-  show();if(ctx)return;const L=t.getChannelData(0),R=t.numberOfChannels>1?t.getChannelData(1):L;E.th_init(t.sampleRate);rate=t.sampleRate;
-  for(let a=Math.round(rate*2.4),z=a+Math.round(rate*4.25);a<z&&!ctx;a+=4096){feed(L.subarray(a,a+4096),R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}
+  const t=await still();if(!t||ctx)return;
+  const L=t.getChannelData(0),R=t.numberOfChannels>1?t.getChannelData(1):L;E.th_init(t.sampleRate);rate=t.sampleRate;
+  for(let a=0;a<L.length&&!ctx;a+=4096){feed(L.subarray(a,a+4096),R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}
 })();
 }
