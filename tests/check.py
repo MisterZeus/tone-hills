@@ -1,10 +1,12 @@
 """Browser checks. Run: python3 tests/check.py   (needs Playwright for Python)
 Set AXE=/path/to/axe.min.js to include the accessibility checks."""
-import math, mimetypes, os, pathlib, struct, wave, io
+import io, math, mimetypes, os, pathlib, struct, sys, wave
 from playwright.sync_api import sync_playwright
 
 ROOT, BASE = pathlib.Path(__file__).resolve().parent.parent, 'https://greeky.org/tone-hills/'
 AXE = os.environ.get('AXE'); failed = 0
+sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True
+from stamp import stamped
 mimetypes.add_type('application/wasm', '.wasm')
 
 def check(name, ok, detail=''):
@@ -29,9 +31,16 @@ new PerformanceObserver(l=>l.getEntries().forEach(e=>LONG.push(Math.round(e.dura
 document.addEventListener('securitypolicyviolation',e=>CSP.push(e.violatedDirective+' '+e.blockedURI))"""
 HASH = "(()=>{const c=document.getElementById('pic'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=0;for(let i=0;i<d.length;i+=41)h=(h*31+d[i])|0;return h})()"
 
+CLASH = """(()=>{const out=[],e=[...document.querySelectorAll('header h1,header p,#src')];
+for(const font of ['','Liberation Sans Narrow, Arial Narrow, sans-serif','serif','monospace']){document.body.style.fontFamily=font;
+const r=e.map(x=>{if(x.id)return x.getBoundingClientRect();const g=document.createRange();g.selectNodeContents(x);return g.getBoundingClientRect()});
+for(let i=0;i<3;i++)for(let k=i+1;k<3;k++)if(r[i].left<r[k].right&&r[k].left<r[i].right&&r[i].top<r[k].bottom-6&&r[k].top<r[i].bottom-6)out.push(font+' '+i+k)}
+document.body.style.fontFamily='';return out})()"""
+
+check('file marks are up to date (python3 stamp.py)', stamped() == (ROOT / 'index.html').read_text())
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'])
-    for w, h, slow in ((390, 844, 4), (1280, 900, 1), (320, 700, 1), (844, 390, 1)):
+    for w, h, slow in ((390, 844, 4), (411, 780, 1), (1280, 900, 1), (320, 700, 1), (844, 390, 1)):
         tag = f'{w}x{h}:'; c = b.new_context(viewport={'width': w, 'height': h}, permissions=['microphone']); p = c.new_page(); errs = []
         p.on('pageerror', lambda e: errs.append(str(e))); p.on('console', lambda m: m.type == 'error' and 'ERR_FAILED' not in m.text and errs.append(m.text))
         p.route('**/*', serve); p.add_init_script(WATCH)
@@ -41,6 +50,7 @@ with sync_playwright() as pw:
         check(tag + ' never freezes for long', max(long + [0]) < 400, long)
         check(tag + ' opens with a still', p.evaluate(HASH) != blank); check(tag + ' nothing jumps', p.evaluate('CLS') < .02, p.evaluate('CLS'))
         check(tag + ' no sideways scroll', p.evaluate('document.documentElement.scrollWidth') <= w)
+        clash = p.evaluate(CLASH); check(tag + ' nothing in the header overlaps', not clash, clash)
         small = p.evaluate("[...document.querySelectorAll('button,input,select,#src')].filter(e=>e.offsetParent&&(e.offsetHeight<24||e.offsetWidth<24)).map(e=>e.id)"); check(tag + ' targets big enough', not small, small)
         on = lambda: p.evaluate("[...document.querySelectorAll('#from button')].filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.id).join()")
         pp = lambda: p.text_content('#pp'); now = lambda: p.text_content('#now')
@@ -49,7 +59,7 @@ with sync_playwright() as pw:
         place = "[...document.querySelectorAll('#play button')].map(b=>{const r=b.getBoundingClientRect();return [r.x,r.y,r.width].map(Math.round)+''}).join(' ')"; p.evaluate('scrollTo(0,0)'); where = p.evaluate(place)
         check(tag + ' starts paused on the built-in tune', on() == 'tune' and pp() == 'Play')
         p.click('#pp'); p.wait_for_timeout(1500); check(tag + ' built-in tune plays', moving() and pp() == 'Pause', now())
-        p.click('#pp'); p.wait_for_timeout(700); check(tag + ' pause holds the picture', not moving() and pp() == 'Play')
+        p.click('#pp'); p.wait_for_timeout(700); check(tag + ' pause holds the picture', not moving() and pp() == 'Play' and 'paused' in now(), now())
         p.click('#mic'); check(tag + ' changing source while paused stays paused', on() == 'mic' and pp() == 'Play' and not moving(), now())
         p.click('#pp'); p.wait_for_timeout(1000); check(tag + ' microphone plays', moving() and pp() == 'Pause', now())
         p.click('#tune'); p.wait_for_timeout(1000); check(tag + ' changing source while playing keeps playing', on() == 'tune' and pp() == 'Pause' and moving(), now())

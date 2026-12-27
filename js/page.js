@@ -2,7 +2,7 @@
    If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 {
 const $=i=>document.getElementById(i), pic=$('pic'), g=pic.getContext('2d',{alpha:false});
-let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,from='tune',playing=false,dirty=true,scale=1,slow=0,frames=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
+let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,from='tune',playing=false,dirty=true,scale=1,times=[],raised=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
 const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,range:$('range').value,sens:$('sens').value,secs:$('secs').value}))}catch{}};
 try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s){on=s.on&255;for(const k of['range','sens','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
 for(const e of document.querySelectorAll('#list input'))e.checked=!!(on&e.id.slice(1));
@@ -18,7 +18,7 @@ function axis(){
   $('axis').replaceChildren(...out);
 }
 function size(){
-  const r=pic.getBoundingClientRect(),k=Math.min(devicePixelRatio||1,1080/Math.max(r.width,1))*scale,m=Math.max(k,.5);
+  const r=pic.getBoundingClientRect(),k=Math.min(devicePixelRatio||1,1080/Math.max(r.width,1))*(playing?scale:1),m=Math.max(k,.5);
   W=Math.max(200,Math.min(1600,Math.round(r.width*m)));H=Math.max(150,Math.min(1200,Math.round(r.height*m)));
   if(pic.width!==W||pic.height!==H){pic.width=W;pic.height=H;img=null} axis();dirty=true;
 }
@@ -31,8 +31,10 @@ function loop(){
   requestAnimationFrame(loop);
   if(playing&&from!=='mic'&&media&&media.duration&&!$('seek').matches(':active'))$('seek').value=1000*media.currentTime/media.duration;
   const now=performance.now();while(queue.length&&queue[0][0]<=now)feed(queue[0][1],queue.shift()[2]);
-  if(!dirty)return;dirty=false;const t=performance.now();draw();slow+=performance.now()-t;
-  if(++frames===40){if(slow/40>10&&scale>.6){scale*=.8;size()}frames=slow=0}
+  if(!dirty)return;dirty=false;const t=performance.now();draw();if(playing)times.push(performance.now()-t);
+  /* Judge speed by the typical frame, so that a slow start doesn't count. Go softer if it struggles, and sharper again if there's room. */
+  if(times.length===60){const m=times.sort((a,b)=>a-b)[30];times=[];
+    if(m>11&&scale>.6){scale*=.85;size()}else if(m<6&&scale<1&&raised<3){raised++;scale=Math.min(1,scale/.85);size()}}
 }
 
 /* sound in */
@@ -68,15 +70,25 @@ async function audio(){
 let tuneUrl='',file=null,turn=0,fresh=true;
 const at={tune:0,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
 function show(){
+  size();awake();                            /* a paused picture is always drawn at full sharpness */
   $('pp').textContent=playing?'Pause':'Play';
   for(const k in BTN)BTN[k].setAttribute('aria-pressed',k===from);
   $('seek').toggleAttribute('data-off',from==='mic');$('seek').disabled=from==='mic'||!media||!media.duration;
 }
 function describe(){
-  say(from==='tune'?(playing?'Playing the built-in tune, on a loop.':'The built-in tune is ready. Press Play to hear it.')
+  const part=from!=='mic'&&at[from]>.1;       /* paused partway, not about to start */
+  say(from==='tune'?(playing?'Playing the built-in tune, on a loop.':part?'The built-in tune is paused.':'The built-in tune is ready. Press Play to hear it.')
     :from==='mic'?(playing?'Listening. Sing, whistle or play something.':'Press Play to start listening.')
-    :file+(playing?'':' is ready. Press Play to hear it.')+(playing?'. Tap Your music again to choose another file.':''));
+    :playing?file+'. Tap Your music again to choose another file.':file+(part?' is paused.':' is ready. Press Play to hear it.'));
 }
+/* Keep the screen on while playing, as nobody touches it when they're watching or singing. */
+let lock=null;
+async function awake(){
+  if(!playing){if(lock)lock.release().catch(()=>{});lock=null;return}
+  if(lock&&!lock.released||!navigator.wakeLock||document.hidden)return;
+  try{const l=await navigator.wakeLock.request('screen');if(playing)lock=l;else l.release()}catch{}
+}
+addEventListener('visibilitychange',awake);
 function halt(){                             /* stop whatever is sounding, and let go of the microphone */
   if(media){if(from!=='mic')at[from]=media.currentTime;media.pause()}
   if(stream){src.disconnect();stream.getTracks().forEach(t=>t.stop());stream=null}
@@ -97,7 +109,7 @@ async function start(){
     if(!media){media=new Audio();mediaNode=ctx.createMediaElementSource(media);mediaNode.connect(tap);mediaNode.connect(ctx.destination);
       media.onloadedmetadata=show;
       media.onended=()=>{at.own=0;fresh=true;stopped()};
-      media.onpause=()=>{if(playing&&from!=='mic'&&media.paused&&!media.ended)stopped()};      /* paused from outside, such as by unplugged headphones */
+      media.onpause=()=>{if(playing&&from!=='mic'&&media.paused&&!media.ended){at[from]=media.currentTime;stopped()}};      /* paused from outside, such as by unplugged headphones */
       media.onerror=()=>{if(from==='own'){file=null;at.own=0;turn++;stopped("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}}
     const u=from==='tune'?tuneUrl:url;
     if(media.src!==u){media.src=u;media.loop=from==='tune';media.currentTime=at[from]}
@@ -120,7 +132,7 @@ $('file').onchange=e=>{const f=e.target.files[0];pick(f);e.target.value=''};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();pick(e.dataTransfer.files[0])});
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 $('seek').onfocus=()=>{if(media&&media.duration)$('seek').setAttribute('aria-valuetext',clock(media.currentTime)+' of '+clock(media.duration))};
-$('seek').oninput=()=>{if(media&&media.duration){media.currentTime=media.duration*$('seek').value/1000;$('seek').onfocus()}};
+$('seek').oninput=()=>{if(media&&media.duration){media.currentTime=media.duration*$('seek').value/1000;at[from]=media.currentTime;$('seek').onfocus()}};
 
 /* settings */
 const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
@@ -133,10 +145,10 @@ if(document.fullscreenEnabled){$('full').onclick=()=>$('stage').requestFullscree
 /* start */
 const tuned=new Promise(done=>{
   const got=(t,w)=>{tuneUrl=URL.createObjectURL(new Blob([w],{type:'audio/wav'}));done(t)}, here=()=>{const t=TUNE();got(t,wav(t))};
-  try{const k=new Worker('js/tune.js');k.onmessage=e=>{got(e.data.t,e.data.w);k.terminate()};k.onerror=()=>{k.terminate();here()}}catch{here()}
+  try{const k=new Worker(document.querySelector('script[src*="tune.js"]').src);k.onmessage=e=>{got(e.data.t,e.data.w);k.terminate()};k.onerror=()=>{k.terminate();here()}}catch{here()}
 });
 (async()=>{
-  try{const f=await fetch('tone-hills.wasm');if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
+  try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
   catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
   const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the tune, worked out in short slices so that nothing freezes */
