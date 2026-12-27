@@ -16,9 +16,8 @@ def level(phon, i):                  # sound pressure (dB) that sounds as loud a
 def width(f):                        # half-power width of one Tone Hills resonator, as in tone-hills.c
     return (.1 * f / (1 + f / 700) + .008 * f + 1.2) * math.sqrt(math.sqrt(2) - 1)
 
-def lean(f):                         # Tone Hills' own weighting in dB: 0.4 of the A curve
-    q = f * f; a = 1.2589 * 148693636 * q / ((q + 424.36) * (q + 148693636)) * q / math.sqrt((q + 11599.29) * (q + 544496.41))
-    return .4 * 20 * math.log10(a)
+def talking():                       # the table in tone-hills.c: extra decibels needed, at the level of talking
+    return [round(level(60, i) - 60, 1) for i in range(29)]
 
 TICKS = ((50, '50'), (100, '100'), (200, '200'), (500, '500'), (1000, '1k'), (2000, '2k'), (5000, '5k'), (10000, '10k'))
 def axis(X, top, base):
@@ -39,15 +38,18 @@ def bark():
 def loud():
     X = lambda f: 34 + 318 * math.log(f / 20) / math.log(12500 / 20); Y = lambda d: 240 - 1.78 * d; o = [axis(X, 20, 240)]
     for d in range(0, 121, 20): o.append(f'<path d="M34 {Y(d):.1f}H352" stroke="#2a3568"/><text x="29" y="{Y(d) + 4.5:.1f}" text-anchor="end">{d}</text>')
-    for p, c in ((20, '#4a63ff'), (40, '#fff'), (60, '#8c9cff'), (80, '#b9c2ee')):
+    talk = f' id="talk" data-flat="{Y(60):.1f}"'
+    for p, c in ((20, '#4a63ff'), (40, '#8c9cff'), (60, '#fff'), (80, '#b9c2ee')):
         pts = ' '.join(f'{X(f):.1f},{Y(level(p, i)):.1f}' for i, f in enumerate(F))
-        o.append(f'<polyline points="{pts}" fill="none" stroke="{c}" stroke-width="{3 if p == 40 else 2}" stroke-linejoin="round"/>')
+        o.append(f'<polyline{talk if p == 60 else ""} points="{pts}" fill="none" stroke="{c}" stroke-width="{3 if p == 60 else 2}" stroke-linejoin="round"/>')
     for p, t in ((80, 'Loud'), (60, 'Talking'), (40, 'Quiet'), (20, 'Very quiet')): o.append(f'<text class="k h" x="{X(720):.1f}" y="{Y(level(p, 15)) - 8:.1f}" text-anchor="middle">{t}</text>')
-    o.append('<polyline points="' + ' '.join(f'{X(f):.1f},{Y(40 - lean(f) + lean(1000)):.1f}' for f in F) + '" fill="none" stroke="#5fe6ff" stroke-width="2.5" stroke-dasharray="6 4"/>' + f'<text class="h t" x="{X(22):.1f}" y="{Y(39):.1f}">Tone Hills</text>')
+    o.append('<polyline id="ours" points="' + ' '.join(f'{X(f):.1f},{Y(60 + .4 * t):.1f}' for f, t in zip(F, talking())) + '" fill="none" stroke="#5fe6ff" stroke-width="2.5" stroke-dasharray="6 4"/>' + f'<text class="h t" x="{X(22):.1f}" y="{Y(54):.1f}">Tone Hills</text>')
     o.append('<text x="352" y="278" text-anchor="end">Pitch, in Hz</text><text x="2" y="12">Decibels needed</text>')
-    return svg(284, 'Four equal-loudness curves. Each one is high at the bass end, dips lowest around 3,000 to 4,000 hertz, and rises again in the high treble, so deep bass needs far more decibels to sound as loud. The curves are steepest for quiet sounds. A dashed line shows that Tone Hills leans the same way, but more gently.', ''.join(o))
+    return svg(284, 'Four equal-loudness curves. Each one is high at the bass end, dips lowest around 3,000 to 4,000 hertz, and rises again in the high treble, so deep bass needs far more decibels to sound as loud. The curves are steepest for quiet sounds. A dashed line shows how far Tone Hills follows the curve for talking, as set by the Match your hearing slider.', ''.join(o))
 
 if __name__ == '__main__':
+    c = (PAGE.parent / 'tone-hills.c').read_text(); rows = re.findall(r'\{([\d.]+)f?,(-?[\d.]+)f?\}', c[c.index('HEAR[][2]'):c.index('static float match')])
+    assert [(float(f), float(v)) for f, v in rows[1:-1]] == list(zip(F, talking())), 'the table in tone-hills.c is out of step'
     s = PAGE.read_text()
     for name, art in (('bark', bark()), ('loud', loud())):
         s, n = re.subn(rf'(<!--{name}-->).*?(<!--/{name}-->)', lambda m: m[1] + art + m[2], s, flags=re.S); assert n == 1, name
@@ -56,4 +58,4 @@ if __name__ == '__main__':
     print('Bark band / resonator width: least', round(min(ratio), 1), 'most', round(max(ratio), 1))
     print('semitones, 920-1080:', round(12 * math.log2(1080 / 920), 2), ' share of bands at least an octave wide:', [e for e in zip(EDGES, EDGES[1:]) if e[1] / e[0] >= 2])
     for p in (20, 40, 80): print(p, 'phon: 50 Hz needs', round(level(p, 4) - level(p, 17), 1), 'dB more than 1 kHz; lowest at', F[min(range(29), key=lambda i: level(p, i))], 'Hz')
-    print('Tone Hills lean at 50 Hz', round(lean(50) - lean(1000), 1), 'dB')
+    print('Talking curve at 50 Hz', talking()[4], 'dB')

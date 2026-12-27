@@ -96,6 +96,45 @@ API(th_steps) int th_steps(void){ return S.pastN; }
 API(th_pulse) float th_pulse(int c){ return c?S.high:S.low; }
 API(th_ties) int th_ties(void){ int n=0; for(int i=0;i<NT;i++) n+=S.tr[i].tied; return n; }
 
+/* How many more decibels each pitch needs to sound as loud as 1,000 Hz, at the level of
+ * talking: the 60 phon curve of ISO 226:2003. The two end rows lie outside the standard;
+ * they only carry on the trend, as hearing falls away fast at both ends. */
+static const float HEAR[][2]={{10,68},
+  {20,49.5f},{25,44.2f},{31.5f,39.1f},{40,34.2f},{50,30.0f},{63,25.9f},{80,22.1f},{100,18.7f},{125,15.6f},{160,12.5f},
+  {200,9.9f},{250,7.5f},{315,5.4f},{400,3.5f},{500,2.1f},{630,0.8f},{800,-0.1f},{1000,0.0f},{1250,2.2f},{1600,3.2f},
+  {2000,-0.0f},{2500,-2.7f},{3150,-3.6f},{4000,-2.4f},{5000,0.9f},{6300,6.4f},{8000,11.7f},{10000,13.2f},{12500,8.6f},
+  {24000,60}};
+static float match=.4f;                    /* 0 ignores the curve, 1 follows it fully; kept through th_init */
+
+static void weigh(void){
+  int j=0; for(int k=0;k<N;k++){
+    float f=S.freq[k]; while(f>HEAR[j+1][0]) j++;
+    float t=log2f_(f/HEAR[j][0])/log2f_(HEAR[j+1][0]/HEAR[j][0]), d=HEAR[j][1]+t*(HEAR[j+1][1]-HEAR[j][1]);
+    S.weight[k]=S.g[k]>0?2*(float)exp_(-.115129255*match*d):0;
+  }
+}
+/* the level that counts as loud near band k */
+static float around(int k){ float p=k/64.f; int r=(int)p; float t=p-r; return maxf(.55f*S.global+.45f*maxf(S.reg[r]*(1-t)+S.reg[r+1]*t,.08f*S.global),.002f); }
+
+/* Change how closely the picture matches hearing. What is on show is redrawn to suit, so it works while paused too. */
+API(th_match) void th_match(float to){
+  float was[N],ref[N],old[REG+1]={0},now[REG+1]={0},a=1e-9f,b=1e-9f;
+  match=clamp(to); if(!(S.rate>0)) return;
+  for(int k=0;k<N;k++){ was[k]=S.weight[k]; ref[k]=around(k); }
+  weigh();
+  for(int k=0;k<N;k++) if(was[k]>0){
+    int r=(k+32)/64; float g=S.weight[k]/was[k]; old[r]=maxf(old[r],S.s[k]); a=maxf(a,S.s[k]);
+    S.s[k]*=g; S.prev[k]*=g; now[r]=maxf(now[r],S.s[k]); b=maxf(b,S.s[k]);
+  }
+  float all=b/a, base=powf_(all,-.33f); S.global*=all; S.slow*=all;
+  for(int r=0;r<=REG;r++) if(old[r]>1e-9f) S.reg[r]*=now[r]/old[r];
+  for(int k=0;k<N;k++) if(was[k]>0){
+    float y=minf(S.y[k],.999f), v=y/sqrtf_(1-y*y)*base*S.weight[k]/was[k]*sqrtf_(ref[k]/around(k)), n=v/sqrtf_(1+v*v);
+    S.hab[k]*=n/maxf(y,1e-6f); S.y[k]=n;
+  }
+  for(int i=0;i<NT;i++) if(S.tr[i].str>0) S.tr[i].str=S.y[(int)S.tr[i].pos];
+}
+
 API(th_init) void th_init(float rate){
   memset(&S,0,(unsigned long)((char*)S.px-(char*)&S));
   S.rate=rate; S.dt=HOP/rate;
@@ -108,10 +147,8 @@ API(th_init) void th_init(float rate){
     sincos_(w,&s,&c);
     S.cr[k]=(float)(r*c); S.ci[k]=(float)(r*s); S.g[k]=(float)(1-r);
     S.smooth[k]=1-(float)exp_(-S.dt/maxf(.7f/f,.003f));
-    /* A gentle version of the ear's A curve: less weight on deep bass and extreme treble. */
-    float q=f*f, A=1.2589f*(148693636.f*q)/((q+424.36f)*(q+148693636.f))*q/sqrtf_((q+11599.29f)*(q+544496.41f));
-    S.weight[k]=2*powf_(A,.4f);
   }
+  weigh();
   S.global=.01f; S.slow=.03f; S.lowMax=S.highMax=.02f;
   for(int i=0;i<=REG;i++) S.reg[i]=.01f;
 }
@@ -216,8 +253,7 @@ static void step(void){
   if(top>.0015f) S.slow+=follow(top>S.slow?3.f:12.f)*(top-S.slow);
   float base=1.15f*powf_(maxf(S.slow,.003f),-.33f), rel=follow(.09f), att=follow(.007f), use=follow(.35f), lean=follow(.06f);
   for(int k=0;k<N;k++){
-    float p=k/64.f; int r=(int)p; float t=p-r, near=S.reg[r]*(1-t)+S.reg[r+1]*t;
-    float ref=.55f*S.global+.45f*maxf(near,.08f*S.global), v=base*S.s[k]/sqrtf_(maxf(ref,.002f));
+    float v=base*S.s[k]/sqrtf_(around(k));
     v=v/sqrtf_(1+v*v);
     float rise=S.s[k]-S.prev[k]; S.prev[k]=S.s[k];
     if(rise>0){ if(S.freq[k]<180) fl+=rise; else if(S.freq[k]>1800) fh+=rise; }

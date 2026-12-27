@@ -3,8 +3,8 @@
 {
 const $=i=>document.getElementById(i), pic=$('pic'), g=pic.getContext('2d',{alpha:false});
 let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,from='tune',playing=false,dirty=true,scale=1,times=[],raised=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
-const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,range:$('range').value,sens:$('sens').value,secs:$('secs').value}))}catch{}};
-try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s){on=s.on&255;for(const k of['range','sens','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
+const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,range:$('range').value,sens:$('sens').value,hear:$('hear').value,secs:$('secs').value}))}catch{}};
+try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s){on=s.on&255;for(const k of['range','sens','hear','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
 for(const e of document.querySelectorAll('#list input'))e.checked=!!(on&e.id.slice(1));
 $('list').onchange=e=>{const b=+e.target.id.slice(1);on=e.target.checked?on|b:on&~b;axis();dirty=true;save()};
 const say=t=>$('now').textContent=t;
@@ -166,7 +166,13 @@ $('seek').onfocus=()=>{if(media&&media.duration)$('seek').setAttribute('aria-val
 $('seek').oninput=()=>{if(media&&media.duration){media.currentTime=media.duration*$('seek').value/1000;at[from]=media.currentTime;$('seek').onfocus()}};
 
 /* settings */
-const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
+const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();
+/* The dashed line in the loudness diagram moves with the slider: it is that share of the way from flat to the Talking curve. */
+const hear=()=>{const v=+$('hear').value,p=$('talk').getAttribute('points').split(' ').map(q=>q.split(',').map(Number)),flat=+$('talk').dataset.flat;
+  $('hearv').textContent=v;$('hear').setAttribute('aria-valuetext',v+' percent');if(E)E.th_match(v/100);
+  $('ours').setAttribute('points',p.map(([x,y])=>x+','+(flat+(y-flat)*v/100).toFixed(1)).join(' '));dirty=true};
+hear();$('hear').oninput=()=>{hear();save()};
+const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
 $('sens').oninput=()=>{sens();save()};$('secs').oninput=()=>{secs();dirty=true;save()};$('range').onchange=()=>{axis();dirty=true;save()};
 const point=e=>{const r=pic.getBoundingClientRect(),[lo,hi]=view(),ed=on&16?1/60:0,t=((e.clientX-r.left)/r.width-ed)/(1-2*ed);if(t<0||t>1)return $('read').textContent='';
   const f=lo*(hi/lo)**t,m=Math.round(69+12*Math.log2(f/440));$('read').textContent=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][(m+120)%12]+(Math.floor(m/12)-1)+'  '+Math.round(f)+' Hz'};
@@ -182,7 +188,7 @@ const tuned=new Promise(done=>{
   try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
   catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
   if(from==='own'){show();describe()}
-  const o=new ResizeObserver(size);o.observe(pic);size();loop();
+  hear();const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the tune, worked out in short slices so that nothing freezes */
   const t=await tuned;if(ctx)return;E.th_init(t.sr);rate=t.sr;
   for(let a=Math.round(t.sr*10.3),z=a+Math.round(t.sr*4.25);a<z&&!ctx;a+=4096){feed(t.L.subarray(a,a+4096),t.R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}

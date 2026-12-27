@@ -74,6 +74,8 @@ with sync_playwright() as pw:
         p.click('#tune'); p.wait_for_timeout(500); check(tag + ' the tune picks up where it left off', p.evaluate("seek.value*1") >= spot > 0, [spot, p.evaluate("seek.value")])
         p.click('#own'); p.wait_for_timeout(300); check(tag + ' your music is remembered', on() == 'own' and 'beep' in now(), now())
         p.set_input_files('#file', {'name': 'bad.mp3', 'mimeType': 'audio/mpeg', 'buffer': b'not sound'}); p.wait_for_timeout(700); check(tag + ' a bad file is explained', "can't play" in now() and pp() == 'Play', now())
+        a = p.evaluate(HASH); line = p.get_attribute('#ours', 'points'); p.focus('#hear'); p.keyboard.press('End'); p.wait_for_timeout(300)
+        check(tag + ' the hearing slider redraws a paused picture and the diagram', p.evaluate(HASH) != a and p.get_attribute('#ours', 'points') != line and p.text_content('#hearv') == '100')
         p.click('#mic'); p.evaluate('scrollTo(0,0)'); check(tag + ' buttons stay put', p.evaluate(place) == where, [where, p.evaluate(place)])
         p.focus('#p4'); p.keyboard.press('Space'); check(tag + ' switches work by keyboard', not p.is_checked('#p4'))
         hidden = p.evaluate("(()=>{const bad=[];for(const e of document.querySelectorAll('#list input,.set input,.set select')){e.focus();const r=e.getBoundingClientRect(),s=document.getElementById('stage').getBoundingClientRect();if(r.top<s.bottom-1&&r.bottom>s.top)bad.push(e.id)}return bad})()"); check(tag + ' the picture never covers the focus', not hidden, hidden)

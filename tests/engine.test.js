@@ -12,6 +12,13 @@ test('left and right are told apart',async()=>{
   const e=await load();play(e,1,t=>[.3*sine(300,t),.3*sine(2000,t)]);const s=new Float32Array(e.memory.buffer,e.th_side(),768),at=f=>s[Math.round(72*Math.log2(f/13.75))];
   assert.ok(at(300)<-.8);assert.ok(at(2000)>.8);
 });
+test('matching hearing sinks the bass, playing or paused',async()=>{
+  const at=(e,f)=>heights(e)[Math.round(72*Math.log2(f/13.75))],mix=t=>{const x=.1*(sine(55,t)+sine(1046.5,t));return[x,x]};
+  const run=async m=>{const e=await load();e.th_match(m);play(e,3,mix);return e},none=await run(0),some=await run(.4),full=await run(1);
+  const share=e=>at(e,55)/at(e,1046.5);assert.ok(share(none)>.8,share(none));assert.ok(share(some)<.6&&share(some)>.2,share(some));assert.ok(share(full)<.12,share(full));
+  none.th_match(1);assert.ok(Math.abs(share(none)-share(full))<.03,share(none)+' after a change, '+share(full)+' from the start');   /* no new sound in between */
+  none.th_match(0);assert.ok(share(none)>.8,share(none));
+});
 test('silence stays flat',async()=>{const e=await load();play(e,3,()=>[0,0]);assert.ok(Math.max(...heights(e))<1e-4)});
 test('quiet sound is still visible, and loud sound fits',async()=>{
   for(const v of[.004,1]){const e=await load();play(e,2,t=>[v*sine(440,t),v*sine(440,t)]);const h=Math.max(...heights(e));assert.ok(h>.15&&h<=1,v+' gives '+h)}
