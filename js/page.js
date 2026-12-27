@@ -104,7 +104,7 @@ $('forget').onclick=()=>{forget();show();say(file+' is forgotten. You can still 
 function show(){
   $('kept').hidden=!(kept&&from==='own');
   size();awake();                            /* a paused picture is always drawn at full sharpness */
-  $('pp').textContent=playing?'Pause':'Play';
+  $('pp').textContent=from==='mic'?(playing?'Mic Off':'Mic On'):playing?'Pause':'Play';   /* what a tap will do */
   for(const k in BTN)BTN[k].setAttribute('aria-pressed',k===from);
   $('seek').toggleAttribute('data-off',from==='mic');if(loaded())len[from]=media.duration;
   $('seek').disabled=!len[from];if(!playing)$('seek').value=len[from]?1000*at[from]/len[from]:0;
@@ -112,7 +112,7 @@ function show(){
 function describe(){
   const part=from!=='mic'&&at[from]>.1;       /* paused partway, not about to start */
   say(from==='tune'?(playing?'Playing the built-in tune, on a loop.':part?'The built-in tune is paused.':'The built-in tune is ready. Press Play to hear it.')
-    :from==='mic'?(playing?'Listening. Sing, whistle or play something.':'Press Play to start listening.')
+    :from==='mic'?(playing?'Listening. Sing, whistle or play something.':'Press Mic On to start listening.')
     :file+(playing?'.':part?' is paused.':' is ready to play.')+' Tap Your music again to choose another file.');
 }
 /* Keep the screen on while playing, as nobody touches it when they're watching or singing. */
