@@ -211,7 +211,11 @@ const orchestra=()=>loading||(loading=load().catch(e=>{loading=null;throw e})); 
 orchestra().catch(()=>{});
 (async()=>{
   try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
-  catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
+  catch{
+    /* The engine needs WebAssembly's SIMD instructions, which reached iPhones with iOS 16.4. This tiny module uses one. */
+    const old=typeof WebAssembly!=='undefined'&&!WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));
+    if(old){$('old').textContent="This browser is too old for Tone Hills. On an iPhone or iPad, please update to iOS 16.4 or later. On anything else, please update your browser. If you can't update, try a newer device.";$('old').hidden=false;$('stage').hidden=$('full').hidden=true}
+    say(old?"Tone Hills can't run in this browser.":typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
   show();if(from!=='tune'||at.tune>.1)describe();
   hear();hue();const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the orchestra, worked out in short slices so that nothing freezes */
