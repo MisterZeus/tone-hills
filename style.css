@@ -6,10 +6,10 @@ html,body{margin:0;background:var(--night);color:var(--ink)}
 html{scroll-padding-top:calc(min(max(44svh,230px),620px) + 32px)}
 body{font:16px/1.5 "Avenir Next","Segoe UI",Roboto,"Helvetica Neue",sans-serif}
 button,input,select{font:inherit;color:inherit}
-button,label.b{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid #4256c8;background:#0c1236;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+button{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid #4256c8;background:#0c1236;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
 button.main{background:var(--ink);color:#0a1040;border-color:var(--ink)}
 button[aria-pressed=true]{background:var(--cyan);border-color:var(--cyan);color:#04121c}
-:focus-visible,label.b:focus-within{outline:3px solid var(--cyan);outline-offset:2px}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
 .w{max-width:1180px;margin:auto;padding-inline:max(16px,4vw)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -30,8 +30,13 @@ header p{margin:0;color:var(--soft)}
 #play{padding-block:12px 20px;display:grid;gap:12px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #now{margin:0;color:var(--soft);overflow-wrap:anywhere}
-#bar{flex-wrap:nowrap}#bar[hidden]{display:none}#pp{min-width:88px}#seek{flex:1;height:32px;accent-color:var(--cyan)}
-#file{position:absolute;opacity:0;width:1px;height:1px}
+#bar{flex-wrap:nowrap}#bar button{flex:none}#pp{width:92px}#seek[data-off]{visibility:hidden}
+#from{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:520px}
+#from button{border-radius:0;padding-inline:4px;line-height:1.2}#from button+button{border-left:0}
+#from button:first-child{border-radius:10px 0 0 10px}#from button:last-child{border-radius:0 10px 10px 0}
+#from button:focus-visible{position:relative;z-index:1}
+@media(max-width:360px){#from button{font-size:14px}}
+#seek{flex:1;height:32px;accent-color:var(--cyan)}
 
 #sw{background:var(--blue);padding-block:28px 36px}
 h2{font-size:26px;line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}

@@ -2,7 +2,7 @@
    If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 {
 const $=i=>document.getElementById(i), pic=$('pic'), g=pic.getContext('2d',{alpha:false});
-let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,mode='',dirty=true,scale=1,slow=0,frames=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
+let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,from='tune',playing=false,dirty=true,scale=1,slow=0,frames=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
 const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,range:$('range').value,sens:$('sens').value,secs:$('secs').value}))}catch{}};
 try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s){on=s.on&255;for(const k of['range','sens','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
 for(const e of document.querySelectorAll('#list input'))e.checked=!!(on&e.id.slice(1));
@@ -29,7 +29,7 @@ function draw(){
 }
 function loop(){
   requestAnimationFrame(loop);
-  if(media&&mode==='file'&&!media.paused&&media.duration&&!$('seek').matches(':active'))$('seek').value=1000*media.currentTime/media.duration;
+  if(playing&&from!=='mic'&&media&&media.duration&&!$('seek').matches(':active'))$('seek').value=1000*media.currentTime/media.duration;
   const now=performance.now();while(queue.length&&queue[0][0]<=now)feed(queue[0][1],queue.shift()[2]);
   if(!dirty)return;dirty=false;const t=performance.now();draw();slow+=performance.now()-t;
   if(++frames===40){if(slow/40>10&&scale>.6){scale*=.8;size()}frames=slow=0}
@@ -41,11 +41,11 @@ function feed(l,r){
     for(let j=0;j<n;j++){a[j]=l[i+j]*gain;b[j]=r[i+j]*gain}E.th_feed(n)}
   dirty=true;
 }
-const live=()=>mode==='mic'||(media&&!media.paused);
+const live=()=>playing&&(from==='mic'?!!stream:!media.paused);
 /* Bluetooth and some phones play sound a little late, so the picture waits for it. */
 function take(l,r){
   if(document.hidden||!live())return;
-  if(mode==='mic')return feed(l,r);
+  if(from==='mic')return feed(l,r);
   delay=Math.min(ctx.outputLatency||ctx.baseLatency||0,.5)*1000;
   if(queue.length>400)queue.length=0;
   queue.push([performance.now()+delay,l,r]);
@@ -64,37 +64,63 @@ async function audio(){
   tap.connect(ctx.destination);              /* the tap itself is silent, but must be connected to run */
   rate=ctx.sampleRate;
 }
-function stopMic(){if(stream){src.disconnect();stream.getTracks().forEach(t=>t.stop());stream=null}$('mic').setAttribute('aria-pressed','false');$('mic').textContent='Use microphone'}
-function label(){$('pp').textContent=media&&!media.paused?'Pause':'Play'}
-async function open(u,name,kind){
-  await audio();stopMic();
-  if(!media){media=new Audio();mediaNode=ctx.createMediaElementSource(media);mediaNode.connect(tap);mediaNode.connect(ctx.destination);
-    media.onplay=media.onpause=label;media.onerror=()=>{if(mode==='file')say("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}
-  mode='file';queue.length=0;media.src=u;media.loop=kind==='tune';media.dataset.k=kind;E.th_init(rate);$('bar').hidden=false;$('seek').value=0;
-  say(name);try{await media.play()}catch(e){if(e.name==='NotAllowedError')say('Press play to start.')}label();
+/* Play/Pause and the choice of source are separate: changing source keeps playing if it was playing, and stays paused if not. */
+let tuneUrl='',file=null,turn=0,fresh=true;
+const at={tune:0,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
+function show(){
+  $('pp').textContent=playing?'Pause':'Play';
+  for(const k in BTN)BTN[k].setAttribute('aria-pressed',k===from);
+  $('seek').toggleAttribute('data-off',from==='mic');$('seek').disabled=from==='mic'||!media||!media.duration;
 }
-$('tune').onclick=async()=>{
-  if(!E)return;
-  if(!tuneUrl){say('Composing the tune…');await audio();await tuned}
-  open(tuneUrl,'Playing the built-in tune, on a loop.','tune');
-};
-let tuneUrl='';
-$('pp').onclick=async()=>{if(!media)return;if(media.paused){await audio();if(media.ended)E.th_init(rate);media.play().catch(()=>{})}else media.pause()};
-$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f||!E)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);open(url,f.name,'own')};
-addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&E){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);open(url,f.name,'own')}});
+function describe(){
+  say(from==='tune'?(playing?'Playing a tune made in code, on a loop.':'A tune made in code. Press Play to hear it.')
+    :from==='mic'?(playing?'Listening. Sing, whistle or play something.':'Press Play to start listening.')
+    :file+(playing?'':' is ready. Press Play to hear it.')+(playing?'. Tap Your music again to choose another file.':''));
+}
+function halt(){                             /* stop whatever is sounding, and let go of the microphone */
+  if(media){if(from!=='mic')at[from]=media.currentTime;media.pause()}
+  if(stream){src.disconnect();stream.getTracks().forEach(t=>t.stop());stream=null}
+}
+function stopped(why){playing=false;show();if(why)say(why);else describe()}
+async function start(){
+  const mine=++turn;await audio();
+  if(from==='mic'){
+    try{
+      if(!navigator.mediaDevices)throw 0;
+      say('Waiting for the microphone…');
+      const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+      if(mine!==turn)return s.getTracks().forEach(t=>t.stop());      /* they changed their mind while the browser was asking */
+      stream=s;src=ctx.createMediaStreamSource(s);src.connect(tap);s.getTracks()[0].onended=()=>{if(stream===s){halt();stopped('The microphone was disconnected.')}};
+    }catch(e){if(mine===turn)stopped(e&&e.name==='NotFoundError'?'No microphone was found.':"The microphone isn't available here. If you're in the Claude app, open this page in a browser, or check the microphone permission.");return}
+  }else{
+    if(from==='tune'&&!tuneUrl){say('Composing the tune…');await tuned;if(mine!==turn)return}
+    if(!media){media=new Audio();mediaNode=ctx.createMediaElementSource(media);mediaNode.connect(tap);mediaNode.connect(ctx.destination);
+      media.onloadedmetadata=show;
+      media.onended=()=>{at.own=0;fresh=true;stopped()};
+      media.onpause=()=>{if(playing&&from!=='mic'&&media.paused&&!media.ended)stopped()};      /* paused from outside, such as by unplugged headphones */
+      media.onerror=()=>{if(from==='own'){file=null;at.own=0;turn++;stopped("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}}
+    const u=from==='tune'?tuneUrl:url;
+    if(media.src!==u){media.src=u;media.loop=from==='tune';media.currentTime=at[from]}
+    try{await media.play()}catch(e){if(mine===turn&&!media.error)stopped(e.name==='NotAllowedError'?'Press Play to start.':'');return}
+    if(mine!==turn)return;
+  }
+  if(fresh){queue.length=0;E.th_init(rate);fresh=false}
+  playing=true;show();describe();
+}
+function choose(k){
+  const was=playing;turn++;halt();queue.length=0;fresh=fresh||k!==from||k==='own';from=k;playing=false;
+  $('seek').value=0;show();if(was)start();else describe();
+}
+function pick(f){if(!f||!E)return;if(from==='own'){halt();if(media)media.removeAttribute('src')}if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);file=f.name;choose('own');at.own=0}
+$('pp').onclick=()=>{if(!E)return;if(playing){turn++;halt();stopped()}else start()};
+BTN.tune.onclick=()=>{if(E&&from!=='tune')choose('tune')};
+BTN.mic.onclick=()=>{if(E&&from!=='mic')choose('mic')};
+BTN.own.onclick=()=>{if(!E)return;if(file&&from!=='own')choose('own');else $('file').click()};
+$('file').onchange=e=>{const f=e.target.files[0];pick(f);e.target.value=''};
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();pick(e.dataTransfer.files[0])});
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 $('seek').onfocus=()=>{if(media&&media.duration)$('seek').setAttribute('aria-valuetext',clock(media.currentTime)+' of '+clock(media.duration))};
 $('seek').oninput=()=>{if(media&&media.duration){media.currentTime=media.duration*$('seek').value/1000;$('seek').onfocus()}};
-$('mic').onclick=async()=>{
-  if(!E)return;
-  if(stream){stopMic();mode='';say('Microphone off.');label();return}
-  try{
-    if(!navigator.mediaDevices)throw 0;
-    const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-    if(media)media.pause();queue.length=0;await audio();stream=s;mode='mic';$('bar').hidden=true;src=ctx.createMediaStreamSource(s);src.connect(tap);E.th_init(rate);
-    $('mic').setAttribute('aria-pressed','true');$('mic').textContent='Stop microphone';say('Listening. Sing, whistle or play something.');label();
-  }catch(e){say(e&&e.name==='NotFoundError'?'No microphone was found.':"The microphone isn't available here. If you're in the Claude app, open this page in a browser, or check the microphone permission.")}
-};
 
 /* settings */
 const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
@@ -111,10 +137,10 @@ const tuned=new Promise(done=>{
 });
 (async()=>{
   try{const f=await fetch('tone-hills.wasm');if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
-  catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['tune','mic','file'])$(b).disabled=true;return}
+  catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
   const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the tune, worked out in short slices so that nothing freezes */
-  const t=await tuned;if(mode||ctx)return;E.th_init(t.sr);rate=t.sr;
+  const t=await tuned;if(ctx)return;E.th_init(t.sr);rate=t.sr;
   for(let a=Math.round(t.sr*10.3),z=a+Math.round(t.sr*4.25);a<z&&!ctx;a+=4096){feed(t.L.subarray(a,a+4096),t.R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}
 })();
 }

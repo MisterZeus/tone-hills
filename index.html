@@ -37,14 +37,18 @@
 <main>
 <div id="stage"><canvas id="pic" role="img" aria-label="Live picture of the sound: low notes on the left, high notes on the right"></canvas><div id="axis" aria-hidden="true"></div><div id="read"></div></div>
 <section id="play" class="w">
-  <div class="row">
-    <button class="main" id="tune">Play the tune</button>
-    <label class="b" for="file">Open a file<input type="file" id="file" accept="audio/*,video/*,.opus,.flac,.ogg"></label>
-    <button id="mic" aria-pressed="false">Use microphone</button>
+  <div class="row" id="bar">
+    <button class="main" id="pp">Play</button>
+    <input type="range" autocomplete="off" id="seek" min="0" max="1000" value="0" aria-label="Position in the sound" disabled>
     <button id="full">Full screen</button>
   </div>
-  <div class="row" id="bar" hidden><button id="pp">Pause</button><input type="range" autocomplete="off" id="seek" min="0" max="1000" value="0" aria-label="Position in the sound"></div>
-  <p id="now" role="status">This is a still from the built-in tune. Press play to set it moving.</p>
+  <div id="from" role="group" aria-label="Where the sound comes from">
+    <button id="tune" aria-pressed="true">Coded music</button>
+    <button id="mic" aria-pressed="false">Microphone</button>
+    <button id="own" aria-pressed="false">Your music</button>
+  </div>
+  <input type="file" id="file" accept="audio/*,video/*,.opus,.flac,.ogg" hidden>
+  <p id="now" role="status">This is a still from a tune made in code. Press Play to set it moving.</p>
   <noscript><p>Tone Hills listens and draws with JavaScript, so it needs scripts switched on.</p></noscript>
 </section>
 
