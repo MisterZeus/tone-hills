@@ -7,7 +7,7 @@ ROOT, BASE = pathlib.Path(__file__).resolve().parent.parent, 'https://greeky.org
 AXE = os.environ.get('AXE'); failed = 0
 sys.path.insert(0, str(ROOT)); sys.dont_write_bytecode = True
 from stamp import stamped
-mimetypes.add_type('application/wasm', '.wasm')
+mimetypes.add_type('application/wasm', '.wasm'); mimetypes.add_type('audio/ogg', '.opus'); mimetypes.add_type('audio/mp4', '.m4a')
 
 def check(name, ok, detail=''):
     global failed
@@ -58,20 +58,20 @@ with sync_playwright() as pw:
         def moving():
             a = p.evaluate(HASH); p.wait_for_timeout(700); return p.evaluate(HASH) != a
         place = "[...document.querySelectorAll('#play button')].map(b=>{const r=b.getBoundingClientRect();return [r.x,r.y,r.width].map(Math.round)+''}).join(' ')"; p.evaluate('scrollTo(0,0)'); where = p.evaluate(place)
-        check(tag + ' starts paused on the built-in tune', on() == 'tune' and pp() == 'Play')
-        p.click('#pp'); p.wait_for_timeout(1500); check(tag + ' built-in tune plays', moving() and pp() == 'Pause', now())
+        check(tag + ' starts paused on the orchestra', on() == 'tune' and pp() == 'Play')
+        p.click('#pp'); p.wait_for_timeout(1500); check(tag + ' orchestra plays', moving() and pp() == 'Pause', now())
         p.click('#pp'); p.wait_for_timeout(700); check(tag + ' pause holds the picture', not moving() and pp() == 'Play' and 'paused' in now(), now())
         p.click('#mic'); check(tag + ' changing source while paused stays paused', on() == 'mic' and pp() == 'Mic On' and not moving(), now())
         p.click('#pp'); p.wait_for_timeout(1000); check(tag + ' microphone plays', moving() and pp() == 'Mic Off', now())
         p.click('#tune'); p.wait_for_timeout(1000); check(tag + ' changing source while playing keeps playing', on() == 'tune' and pp() == 'Pause' and moving(), now())
-        p.click('#mic'); p.click('#tune'); p.click('#mic'); p.click('#tune'); p.wait_for_timeout(1500); check(tag + ' quick changes settle on the last one', on() == 'tune' and pp() == 'Pause' and moving() and 'built-in tune' in now(), now())
+        p.click('#mic'); p.click('#tune'); p.click('#mic'); p.click('#tune'); p.wait_for_timeout(1500); check(tag + ' quick changes settle on the last one', on() == 'tune' and pp() == 'Pause' and moving() and 'Egmont' in now(), now())
         spot = p.evaluate("seek.value*1")
         with p.expect_file_chooser() as fc: p.click('#own')
         check(tag + ' cancelling the file picker changes nothing', on() == 'tune' and pp() == 'Pause')
         fc.value.set_files({'name': '<b>beep.wav', 'mimeType': 'audio/wav', 'buffer': beep()}); p.wait_for_timeout(1000); check(tag + ' your music plays', on() == 'own' and '<b>beep.wav' in now() and moving(), now())
         p.wait_for_timeout(2600); check(tag + ' and stops at the end', pp() == 'Play', now())
         p.click('#pp'); p.wait_for_timeout(600); check(tag + ' and plays again', pp() == 'Pause' and moving(), now())
-        p.click('#tune'); p.wait_for_timeout(500); check(tag + ' the tune picks up where it left off', p.evaluate("seek.value*1") >= spot > 0, [spot, p.evaluate("seek.value")])
+        p.click('#tune'); p.wait_for_timeout(500); check(tag + ' the orchestra picks up where it left off', 0 < (p.evaluate("seek.value*1") - spot) % 1000 < 400, [spot, p.evaluate("seek.value")])
         p.click('#own'); p.wait_for_timeout(300); check(tag + ' your music is remembered', on() == 'own' and 'beep' in now(), now())
         p.set_input_files('#file', {'name': 'bad.mp3', 'mimeType': 'audio/mpeg', 'buffer': b'not sound'}); p.wait_for_timeout(700); check(tag + ' a bad file is explained', "can't play" in now() and pp() == 'Play', now())
         a = p.evaluate(HASH); line = p.get_attribute('#ours', 'points'); p.focus('#hear'); p.keyboard.press('End'); p.wait_for_timeout(300)
@@ -120,13 +120,33 @@ with sync_playwright() as pw:
     p.click('#tune'); p.wait_for_timeout(200); check('and so does the tune', abs(seek() - tune) < 3 and tune > 0, [tune, seek()])
     p.reload(); p.wait_for_timeout(2500); check('the chosen source comes back, not just the song', on() == 'tune' and 'paused' in now() and abs(seek() - tune) < 3, [on(), now(), tune, seek()])
     p.focus('#seek'); p.keyboard.press('End'); p.keyboard.press('Home'); [p.keyboard.press('PageUp') for _ in range(3)]; moved = seek(); check('the slider works before playing', p.is_enabled('#seek') and moved > 100, moved)
-    p.reload(); p.wait_for_timeout(2500); check('a moved slider is remembered', abs(seek() - moved) < 3, [moved, seek()]); p.click('#pp'); p.wait_for_timeout(700); check('and playing starts from there', moved <= seek() < moved + 90, [moved, seek()]); p.click('#pp')
+    p.reload(); p.wait_for_timeout(2500); check('a moved slider is remembered', abs(seek() - moved) < 3, [moved, seek()]); p.click('#pp'); p.wait_for_timeout(700); check('and playing starts from there', moved <= seek() < moved + 200, [moved, seek()]); p.click('#pp')
     p.click('#own'); p.wait_for_timeout(200); check('the song is still at its place', abs(seek() - mine) < 3, [mine, seek()])
     p.click('#mic'); p.reload(); p.wait_for_timeout(1500); check('the microphone comes back chosen, but not listening', on() == 'mic' and p.text_content('#pp') == 'Mic On' and 'start listening' in now(), [on(), now()]); check('no errors with settings', not errs, errs)
     p.evaluate("localStorage.setItem('tone-hills','{\"on\":\"x\",\"range\":\"no\",\"from\":7}');addEventListener('pagehide',e=>e.stopImmediatePropagation(),true)"); p.add_init_script("if(!sessionStorage.bad){sessionStorage.bad=1;localStorage.setItem('tone-hills','{\"on\":\"x\",\"range\":\"no\",\"from\":7}')}"); p.reload(); p.wait_for_timeout(1500)
     check('damaged settings do no harm', not errs and p.evaluate('range.value') != '' and p.is_checked('#p1'), errs); c.close()
     c = b.new_context(); p = c.new_page(); p.route('**/*', serve); p.add_init_script("Object.defineProperty(window,'indexedDB',{value:{open(){throw Error('no')}}})"); p.goto(BASE); p.wait_for_timeout(1000); p.set_input_files('#file', song); p.wait_for_timeout(400); p.click('#pp'); p.wait_for_timeout(800)
     check('without storage, songs still play', p.text_content('#pp') == 'Pause' and not p.is_visible('#kept'), p.text_content('#now')); c.close()
+    # the two copies of the orchestra: Opus first, AAC when Opus can't be played or read (this browser has no AAC, so a WAV stands in for it)
+    for how in ('normal', 'no opus', 'broken opus', 'nothing'):
+        c = b.new_context(); p = c.new_page(); asked = []; errs = []; p.on('pageerror', lambda e: errs.append(str(e)))
+        def sounds(route):
+            u = route.request.url.split('?')[0]
+            if '/sounds/' not in u: return serve(route)
+            asked.append(u.rsplit('.', 1)[1])
+            if how == 'nothing': return route.abort()
+            if u.endswith('.m4a'): return route.fulfill(body=beep(8), content_type='audio/mp4')
+            return route.fulfill(body=b'broken', content_type='audio/ogg') if how == 'broken opus' else serve(route)
+        p.route('**/*', sounds)
+        if how == 'no opus': p.add_init_script("HTMLMediaElement.prototype.canPlayType=t=>t.includes('ogg')?'':'maybe'")
+        p.goto(BASE); p.wait_for_timeout(1500); want = {'normal': ['opus'], 'no opus': ['m4a'], 'broken opus': ['opus', 'm4a'], 'nothing': ['opus', 'm4a']}[how]
+        check('orchestra, ' + how + ': fetches only what it needs', asked == want, asked); p.click('#pp'); p.wait_for_timeout(900)
+        if how == 'nothing':
+            check('orchestra, nothing: says so', "couldn't be loaded" in p.text_content('#now') and p.text_content('#pp') == 'Play', p.text_content('#now')); p.unroute('**/*'); p.route('**/*', serve); p.click('#pp'); p.wait_for_timeout(900); check('and trying again works', p.text_content('#pp') == 'Pause', p.text_content('#now'))
+        else:
+            check('orchestra, ' + how + ': plays', p.text_content('#pp') == 'Pause' and p.evaluate('seek.value*1') > 0, p.text_content('#now'))
+        if how == 'normal': p.wait_for_timeout(8500); check('the orchestra loops', p.text_content('#pp') == 'Pause' and p.evaluate('seek.value*1') < 700, p.evaluate('seek.value'))
+        check('orchestra, ' + how + ': no errors', not errs, errs); c.close()
     c = b.new_context(); p = c.new_page(); p.route('**/*', serve); p.add_init_script('delete window.WebAssembly;delete window.Worker'); p.goto(BASE); p.wait_for_timeout(1500)
     check('blocked WebAssembly is explained', 'NoScript' in p.text_content('#now'), p.text_content('#now')); check('and the buttons are off', p.is_disabled('#pp'))
     b.close()
