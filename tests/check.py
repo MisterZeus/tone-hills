@@ -21,9 +21,9 @@ def serve(route):
     if not f.is_file(): return route.fulfill(status=404)
     route.fulfill(body=f.read_bytes(), content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
 
-def beep():
+def beep(seconds=3):
     b = io.BytesIO(); w = wave.open(b, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
-    w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * 440 * math.tau / 44100))) for i in range(44100 * 3))); w.close(); return b.getvalue()
+    w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i * 440 * math.tau / 44100))) for i in range(44100 * seconds))); w.close(); return b.getvalue()
 
 WATCH = """window.CLS=0;window.LONG=[];window.CSP=[];
 new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)CLS+=e.value})).observe({type:'layout-shift',buffered:true});
@@ -82,6 +82,26 @@ with sync_playwright() as pw:
         csp = [x for x in p.evaluate('CSP') if 'goatcounter' not in x and 'report-uri' not in x]
         check(tag + ' security policy', not csp, csp); check(tag + ' no script errors', not errs, errs)
         p.reload(); p.wait_for_timeout(1500); check(tag + ' settings are remembered', not p.is_checked('#p4')); c.close()
+    c = b.new_context(viewport={'width': 390, 'height': 844}); p = c.new_page(); errs = []; p.on('pageerror', lambda e: errs.append(str(e))); p.route('**/*', serve); p.add_init_script(WATCH)
+    on = lambda: p.evaluate("[...document.querySelectorAll('#from button')].filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.id).join()"); now = lambda: p.text_content('#now')
+    def moving():
+        a = p.evaluate(HASH); p.wait_for_timeout(600); return p.evaluate(HASH) != a
+    song = {'name': 'song <i>.wav', 'mimeType': 'audio/wav', 'buffer': beep(12)}
+    p.goto(BASE); p.wait_for_timeout(1500); check('nothing is kept to begin with', not p.is_visible('#kept'))
+    p.set_input_files('#file', song); p.wait_for_timeout(600); check('a picked song is kept', p.is_visible('#kept') and 'ready' in now(), now())
+    p.click('#pp'); p.wait_for_timeout(3000); p.reload(); p.wait_for_timeout(1500)
+    check('it is back after a reload, paused where it was', on() == 'own' and 'song <i>.wav is paused' in now() and p.is_visible('#kept') and p.evaluate('seek.value*1') > 150, [on(), now(), p.evaluate('seek.value')]); check('and the page did not jump', p.evaluate('CLS') < .02, p.evaluate('CLS'))
+    p.click('#pp'); p.wait_for_timeout(700); check('and it carries on playing', moving() and p.evaluate('seek.value*1') > 200, [now(), p.evaluate('seek.value')])
+    if AXE: c.new_cdp_session(p).send('Runtime.evaluate', {'expression': pathlib.Path(AXE).read_text()}); v = p.evaluate("axe.run().then(r=>r.violations.map(v=>v.id+' '+v.nodes[0].target))"); check('accessible with a song kept', not v, v)
+    p.click('#tune'); p.wait_for_timeout(300); check('the note hides with other sources', not p.is_visible('#kept')); p.click('#own'); p.wait_for_timeout(400)
+    p.click('#forget'); check('forgetting says so, and keeps playing', not p.is_visible('#kept') and 'forgotten' in now() and moving(), now())
+    p.reload(); p.wait_for_timeout(1200); left = p.evaluate("new Promise(r=>{const q=indexedDB.open('tone-hills',1);q.onsuccess=()=>{const g=q.result.transaction('song').objectStore('song').count();g.onsuccess=()=>{q.result.close();r(g.result)}}})")
+    check('and it is really gone', on() == 'tune' and left == 0, [on(), left])
+    p.set_input_files('#file', song); p.wait_for_timeout(500); p.set_input_files('#file', {**song, 'name': 'second.wav'}); p.wait_for_timeout(500); p.reload(); p.wait_for_timeout(1000); check('only the latest song is kept', 'second.wav' in now(), now())
+    p.evaluate("new Promise(r=>{const q=indexedDB.deleteDatabase('tone-hills');q.onsuccess=r})"); p.reload(); p.wait_for_timeout(1200); check('a missing copy is explained', on() == 'tune' and "couldn't be opened" in now(), now()); p.click('#pp'); p.wait_for_timeout(1200); check('and the tune still plays', moving())
+    p.set_input_files('#file', {'name': 'bad.mp3', 'mimeType': 'audio/mpeg', 'buffer': b'not sound'}); p.wait_for_timeout(700); p.reload(); p.wait_for_timeout(1000); check('a bad file is not kept', on() == 'tune', now()); check('no errors along the way', not errs, errs); c.close()
+    c = b.new_context(); p = c.new_page(); p.route('**/*', serve); p.add_init_script("Object.defineProperty(window,'indexedDB',{value:{open(){throw Error('no')}}})"); p.goto(BASE); p.wait_for_timeout(1000); p.set_input_files('#file', song); p.wait_for_timeout(400); p.click('#pp'); p.wait_for_timeout(800)
+    check('without storage, songs still play', p.text_content('#pp') == 'Pause' and not p.is_visible('#kept'), p.text_content('#now')); c.close()
     c = b.new_context(); p = c.new_page(); p.route('**/*', serve); p.add_init_script('delete window.WebAssembly;delete window.Worker'); p.goto(BASE); p.wait_for_timeout(1500)
     check('blocked WebAssembly is explained', 'NoScript' in p.text_content('#now'), p.text_content('#now')); check('and the buttons are off', p.is_disabled('#pp'))
     b.close()

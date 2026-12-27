@@ -56,6 +56,7 @@ h2{font-size:26px;line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}
 #sw p,.set{margin-bottom:0}#sw .lead{margin:0}
 footer{border-top:1px solid #26305f;padding-block:18px 28px}footer a{color:var(--cyan);display:inline-block;padding-block:10px}
 @media(forced-colors:active){#list input{appearance:auto;width:30px}#list input::after{content:none}button[aria-pressed=true]{border:3px solid Highlight}}
+#kept{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0;color:var(--soft)}#kept button{color:var(--ink);padding-inline:12px}#kept[hidden]{display:none}
 /* Sliders look the same in every browser. */
 input[type=range]{appearance:none;background:none;cursor:pointer;--c:var(--cyan)}.set input{--c:#fff}
 input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:#7f8fe6}

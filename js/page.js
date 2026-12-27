@@ -69,11 +69,41 @@ async function audio(){
 /* Play/Pause and the choice of source are separate: changing source keeps playing if it was playing, and stays paused if not. */
 let tuneUrl='',file=null,turn=0,fresh=true;
 const at={tune:0,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
+/* Browsers never reveal where a file is stored, so the song itself is kept, in this browser's own storage.
+   Its name and place are in localStorage too, so that the page can open showing them without waiting. */
+const LIMIT=100e6,SONG='tone-hills-song';
+let kept=false,picks=0,line=Promise.resolve();
+const store=job=>line=line.catch(()=>{}).then(()=>new Promise((ok,no)=>{   /* one job at a time, in order */
+  const r=indexedDB.open('tone-hills',1);r.onupgradeneeded=()=>r.result.createObjectStore('song');r.onerror=()=>no(r.error);
+  r.onsuccess=()=>{const d=r.result,t=d.transaction('song','readwrite'),q=job(t.objectStore('song'));
+    t.oncomplete=()=>{d.close();ok(q.result)};t.onabort=()=>{d.close();no(t.error)}}}));
+function place(){                            /* remember how far through the song we are */
+  if(!kept)return;
+  if(from==='own'&&media&&media.duration&&media.src===url){if(playing)at.own=media.currentTime;length=media.duration}
+  try{localStorage.setItem(SONG,JSON.stringify({name:file,at:at.own,length}))}catch{}
+}
+let length=0;
+async function keep(f){
+  const mine=++picks;kept=false;length=0;try{localStorage.removeItem(SONG)}catch{}
+  try{
+    if(f.size>LIMIT){await store(s=>s.delete('song'));return}
+    await store(s=>s.put(f,'song'));if(mine!==picks)return;
+    kept=true;place();show();
+  }catch{}                                   /* private window or no room: the song still plays, but isn't kept */
+}
+function forget(){picks++;kept=false;try{localStorage.removeItem(SONG)}catch{}return store(s=>s.delete('song')).catch(()=>{})}
+const lost=()=>{forget();file=null;at.own=0;if(from==='own'){from='tune';fresh=true;stopped("Your music from last time couldn't be opened, so here's the built-in tune.")}};
+try{const s=JSON.parse(localStorage.getItem(SONG)||'null');if(s&&s.name){file=String(s.name);at.own=+s.at||0;length=+s.length||0;kept=true;from='own'}}catch{}
+const restored=kept?store(s=>s.get('song')).catch(()=>null).then(f=>{if(picks)return;if(f)url=URL.createObjectURL(f);else lost()}):Promise.resolve();
+addEventListener('pagehide',place);addEventListener('visibilitychange',()=>{if(document.hidden)place()});
+$('forget').onclick=()=>{forget();show();say(file+' is forgotten. You can still play it until you close or reload this page.');$('own').focus()};
 function show(){
+  $('kept').hidden=!(kept&&from==='own');
   size();awake();                            /* a paused picture is always drawn at full sharpness */
   $('pp').textContent=playing?'Pause':'Play';
   for(const k in BTN)BTN[k].setAttribute('aria-pressed',k===from);
   $('seek').toggleAttribute('data-off',from==='mic');$('seek').disabled=from==='mic'||!media||!media.duration;
+  if(from==='own'&&!media&&length)$('seek').value=1000*at.own/length;
 }
 function describe(){
   const part=from!=='mic'&&at[from]>.1;       /* paused partway, not about to start */
@@ -90,10 +120,10 @@ async function awake(){
 }
 addEventListener('visibilitychange',awake);
 function halt(){                             /* stop whatever is sounding, and let go of the microphone */
-  if(media){if(from!=='mic')at[from]=media.currentTime;media.pause()}
+  if(media){if(from!=='mic')at[from]=media.currentTime;media.pause();place()}
   if(stream){src.disconnect();stream.getTracks().forEach(t=>t.stop());stream=null}
 }
-function stopped(why){playing=false;show();if(why)say(why);else describe()}
+function stopped(why){playing=false;place();show();if(why)say(why);else describe()}
 async function start(){
   const mine=++turn;await audio();
   if(from==='mic'){
@@ -106,11 +136,12 @@ async function start(){
     }catch(e){if(mine===turn)stopped(e&&e.name==='NotFoundError'?'No microphone was found.':"The microphone isn't available here. If you're in the Claude app, open this page in a browser, or check the microphone permission.");return}
   }else{
     if(from==='tune'&&!tuneUrl){say('Composing the tune…');await tuned;if(mine!==turn)return}
+    if(from==='own'&&!url){say('Opening your music…');await restored;if(mine!==turn||!url)return}
     if(!media){media=new Audio();mediaNode=ctx.createMediaElementSource(media);mediaNode.connect(tap);mediaNode.connect(ctx.destination);
       media.onloadedmetadata=show;
       media.onended=()=>{at.own=0;fresh=true;stopped()};
       media.onpause=()=>{if(playing&&from!=='mic'&&media.paused&&!media.ended){at[from]=media.currentTime;stopped()}};      /* paused from outside, such as by unplugged headphones */
-      media.onerror=()=>{if(from==='own'){file=null;at.own=0;turn++;stopped("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}}
+      media.onerror=()=>{if(from==='own'){forget();file=null;at.own=0;turn++;stopped("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}}
     const u=from==='tune'?tuneUrl:url;
     if(media.src!==u){media.src=u;media.loop=from==='tune';media.currentTime=at[from]}
     try{await media.play()}catch(e){if(mine===turn&&!media.error)stopped(e.name==='NotAllowedError'?'Press Play to start.':'');return}
@@ -123,7 +154,7 @@ function choose(k){
   const was=playing;turn++;halt();queue.length=0;fresh=fresh||k!==from||k==='own';from=k;playing=false;
   $('seek').value=0;show();if(was)start();else describe();
 }
-function pick(f){if(!f||!E)return;if(from==='own'){halt();if(media)media.removeAttribute('src')}if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);file=f.name;choose('own');at.own=0}
+function pick(f){if(!f||!E)return;if(from==='own'){halt();if(media)media.removeAttribute('src')}if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);file=f.name;choose('own');at.own=0;keep(f);describe()}
 $('pp').onclick=()=>{if(!E)return;if(playing){turn++;halt();stopped()}else start()};
 BTN.tune.onclick=()=>{if(E&&from!=='tune')choose('tune')};
 BTN.mic.onclick=()=>{if(E&&from!=='mic')choose('mic')};
@@ -150,6 +181,7 @@ const tuned=new Promise(done=>{
 (async()=>{
   try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
   catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
+  if(from==='own'){show();describe()}
   const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the tune, worked out in short slices so that nothing freezes */
   const t=await tuned;if(ctx)return;E.th_init(t.sr);rate=t.sr;

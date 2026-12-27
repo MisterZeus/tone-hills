@@ -18,7 +18,7 @@
 <meta name="theme-color" content="#03040c">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <!-- Before the policy: Chrome requests nothing below it until csp-report.js has run. -->
-<link rel="stylesheet" href="style.css?v=7a6b4d7f">
+<link rel="stylesheet" href="style.css?v=20a580cb">
 <link rel="preload" href="tone-hills.wasm?v=745d45b8" as="fetch" crossorigin>
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://gc.zgo.at; style-src 'self'; img-src 'self' https://greeky.goatcounter.com; media-src 'self' blob:; connect-src 'self' greeky.report-uri.com https://greeky.goatcounter.com; upgrade-insecure-requests">
@@ -28,7 +28,7 @@
 </script>
 <script src="js/csp-report.js"></script>
 <script defer src="js/tune.js?v=fedc154f"></script>
-<script defer src="js/page.js?v=ec941213"></script>
+<script defer src="js/page.js?v=fa045126"></script>
 <script data-goatcounter="https://greeky.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js"
   integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ" crossorigin="anonymous"></script>
 </head>
@@ -49,6 +49,7 @@
   </div>
   <input type="file" id="file" accept="audio/*,video/*,.opus,.flac,.ogg" hidden>
   <p id="now" role="status">This is a still from the built-in tune. Press Play to set it moving.</p>
+  <p id="kept" hidden>Kept in this browser for next time. <button id="forget">Forget it</button></p>
   <noscript><p>Tone Hills listens and draws with JavaScript, so it needs scripts switched on.</p></noscript>
 </section>
 
@@ -77,7 +78,7 @@
   <p>Sound runs through 768 small resonators, six for every semitone, much as different parts of the inner ear answer to different pitches. The bass ones are narrow enough to separate notes, and the higher ones respond faster.</p>
   <p>Loudness is then evened out, both overall and in each part of the pitch range, because your hearing adapts too. Quiet passages stay visible and loud ones don't swamp the picture.</p></div>
   <div><h2>Private by design</h2>
-  <p>Your sounds stay on this device. They're never uploaded or kept. The microphone isn't played back through the speakers.</p>
+  <p>Your sounds stay on this device. They're never uploaded. If you open your own music, this browser keeps a copy so that it's still here next time, until you press Forget it or choose another file. What the microphone hears is never kept, or played through the speakers.</p>
   <p>Tone Hills was inspired by <a href="https://github.com/demetri/libquincy">LibQuincy</a> by Demetri Spanos and his <a href="https://handmadecities.com/media/seattle-2022/libquincy/">2022 demo</a>. Its code was written from scratch and is under the Mozilla Public License 2.0.</p></div>
 </section>
 </main>
