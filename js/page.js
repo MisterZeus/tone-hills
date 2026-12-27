@@ -22,37 +22,66 @@ function axis(){
 function size(){
   const r=pic.getBoundingClientRect(),k=Math.min(devicePixelRatio||1,1080/Math.max(r.width,1))*(playing?scale:1),m=Math.max(k,.5);
   W=Math.max(200,Math.min(1600,Math.round(r.width*m)));H=Math.max(150,Math.min(1200,Math.round(r.height*m)));
-  if(pic.width!==W||pic.height!==H){pic.width=W;pic.height=H;img=null} axis();dirty=true;
+  if(pic.width!==W||pic.height!==H){pic.width=W;pic.height=H;img=null;if(E)draw()} axis();dirty=true;   /* redrawn at once, as a new size starts out blank */
 }
 function draw(){
   const [lo,hi]=view();E.th_render(W,H,lo,Math.min(hi,rate*.47),on,+$('secs').value);
   if(!img||img.data.buffer!==mem.buffer)img=new ImageData(new Uint8ClampedArray(mem.buffer,E.th_pixels(),W*H*4),W,H);  /* the engine's own pixels, not a copy */
   g.putImageData(img,0,0);
 }
-function loop(){
+let last=0,drawn=0;
+function loop(now){
   requestAnimationFrame(loop);
-  if(playing&&from!=='mic'&&media&&media.duration&&!$('seek').matches(':active'))$('seek').value=1000*media.currentTime/media.duration;
-  const now=performance.now();while(queue.length&&queue[0][0]<=now)feed(queue[0][1],queue.shift()[2]);
-  if(!dirty)return;dirty=false;const t=performance.now();draw();if(playing)times.push(performance.now()-t);
-  /* Judge speed by the typical frame, so that a slow start doesn't count. Go softer if it struggles, and sharper again if there's room. */
+  if(now-drawn<10)return;                    /* 60 to 90 pictures a second is plenty: a 120 Hz screen gets every other one */
+  const gap=now-drawn,sec=Math.min((now-last)/1000,.25);drawn=last=now;
+  if(playing&&from!=='mic'&&media&&media.duration&&!$('seek').matches(':active')){const v=Math.round(1000*media.currentTime/media.duration);if(+$('seek').value!==v)$('seek').value=v}
+  const t=performance.now();if(live())advance(sec);
+  if(!dirty)return;
+  /* Judge speed by the typical frame, so that a slow start doesn't count. Go softer if it struggles, and sharper once if there's plenty of room.
+     The size changes before drawing, never after, as changing it wipes the picture. */
   if(times.length===60){const m=times.sort((a,b)=>a-b)[30];times=[];
-    if(m>11&&scale>.6){scale*=.85;size()}else if(m<6&&scale<1&&raised<3){raised++;scale=Math.min(1,scale/.85);size()}}
+    if(m>10&&scale>.6){scale*=.85;size()}else if(m<4&&scale<1&&raised<1){raised++;scale=1;size()}}
+  dirty=false;draw();const work=performance.now()-t;if(playing)times.push(work);if(timing)measure(now,gap,work);
+}
+
+/* Sound arrives in uneven bursts, above all from a microphone. So it waits in a short queue, and each picture takes
+   just the time that has passed since the one before. The queue is kept as short as the unevenness allows. */
+let waiting=0,start0=0,cushion=.012,late=0;
+function advance(sec){
+  const aim=((from==='mic'?0:delay/1000)+cushion)*rate,want=sec*rate;
+  let n=want+(waiting-want-aim)*.1;if(waiting-aim>.3*rate)n=Math.min(waiting-aim,.25*rate);   /* catch up after a long hold-up */
+  n=Math.max(0,Math.min(waiting,Math.round(n)));
+  if(waiting<want*.5){late++;cushion=Math.min(.06,cushion+.004)}else cushion=Math.max(.012,cushion-sec*.0003);
+  while(n>0){const [l,r]=queue[0],m=Math.min(n,l.length-start0);feed(l,r,start0,m);n-=m;waiting-=m;start0+=m;if(start0===l.length){queue.shift();start0=0;reuse(l,r)}}
+}
+const flush=()=>{queue.length=waiting=start0=0};
+const reuse=(l,r)=>{if(tap&&tap.port)tap.port.postMessage([l,r],[l.buffer,r.buffer])};   /* hand the memory back, to save the browser clearing it up */
+
+/* Add #timing to the address to see how smoothly it runs. */
+let timing=false,log=[],heard=0,quiet=0;
+const watch=()=>{timing=location.hash==='#timing';$('timing').hidden=!timing;log=[]};
+function measure(now,gap,work){
+  log.push([now,gap,work,quiet]);quiet=0;while(log[0][0]<now-10000)log.shift();
+  if(now-(measure.at||0)<500)return;measure.at=now;const top=i=>Math.max(...log.map(x=>x[i])).toFixed(0),mid=[...log].map(x=>x[2]).sort((a,b)=>a-b)[log.length>>1];
+  $('timing').textContent=`${(1000*(log.length-1)/Math.max(1,now-log[0][0])).toFixed(0)} pictures a second, ${W}×${H}. Work ${mid.toFixed(1)} ms, worst ${top(2)}. In the last 10 seconds: longest wait between pictures ${top(1)} ms, for sound ${top(3)} ms. Sound late ${late} times.`;
 }
 
 /* sound in */
-function feed(l,r){
-  for(let i=0;i<l.length;i+=4096){const n=Math.min(4096,l.length-i),a=new Float32Array(mem.buffer,E.th_in(0),n),b=new Float32Array(mem.buffer,E.th_in(1),n);
-    for(let j=0;j<n;j++){a[j]=l[i+j]*gain;b[j]=r[i+j]*gain}E.th_feed(n)}
+let ears=null;
+function feed(l,r,at=0,count=l.length){
+  if(!ears||ears[0].buffer!==mem.buffer)ears=[0,1].map(c=>new Float32Array(mem.buffer,E.th_in(c),8192));
+  const [a,b]=ears;
+  while(count>0){const n=Math.min(4096,count);for(let j=0;j<n;j++){a[j]=l[at+j]*gain;b[j]=r[at+j]*gain}E.th_feed(n);at+=n;count-=n}
   dirty=true;
 }
 const live=()=>playing&&(from==='mic'?!!stream:!media.paused);
 /* Bluetooth and some phones play sound a little late, so the picture waits for it. */
 function take(l,r){
-  if(document.hidden||!live())return;
-  if(from==='mic')return feed(l,r);
-  delay=Math.min(ctx.outputLatency||ctx.baseLatency||0,.5)*1000;
-  if(queue.length>400)queue.length=0;
-  queue.push([performance.now()+delay,l,r]);
+  if(document.hidden||!live())return reuse(l,r);
+  if(timing){const t=performance.now();if(heard)quiet=Math.max(quiet,t-heard);heard=t}
+  if(from!=='mic')delay=Math.min(ctx.outputLatency||ctx.baseLatency||0,.5)*1000;
+  if(waiting>3*rate)flush();
+  queue.push([l,r]);waiting+=l.length;
 }
 async function audio(){
   if(ctx){await ctx.resume();return}
@@ -153,11 +182,11 @@ async function start(){
     try{await media.play()}catch(e){if(mine===turn&&!media.error)stopped(e.name==='NotAllowedError'?'Press Play to start.':'');return}
     if(mine!==turn)return;
   }
-  if(fresh){queue.length=0;E.th_init(rate);fresh=false}
+  if(fresh){flush();E.th_init(rate);fresh=false}
   playing=true;show();describe();
 }
 function choose(k){
-  const was=playing;turn++;halt();queue.length=0;fresh=fresh||k!==from||k==='own';from=k;playing=false;
+  const was=playing;turn++;halt();flush();fresh=fresh||k!==from||k==='own';from=k;playing=false;
   save();show();if(was)start();else describe();
 }
 function pick(f){if(!f||!E)return;if(from==='own'){halt();if(media)media.removeAttribute('src')}if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);file=f.name;choose('own');at.own=0;keep(f);show();describe()}
@@ -190,6 +219,7 @@ const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('a
 $('sens').oninput=()=>{sens();save()};$('secs').oninput=()=>{secs();dirty=true;save()};$('range').onchange=()=>{axis();dirty=true;save()};
 const point=e=>{const r=pic.getBoundingClientRect(),[lo,hi]=view(),ed=on&16?1/60:0,t=((e.clientX-r.left)/r.width-ed)/(1-2*ed);if(t<0||t>1)return $('read').textContent='';
   const f=lo*(hi/lo)**t,m=Math.round(69+12*Math.log2(f/440));$('read').textContent=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][(m+120)%12]+(Math.floor(m/12)-1)+'  '+Math.round(f)+' Hz'};
+addEventListener('hashchange',watch);watch();
 pic.onpointermove=pic.onpointerdown=point;pic.onpointerleave=()=>$('read').textContent='';
 if(document.fullscreenEnabled){$('full').onclick=()=>$('stage').requestFullscreen().catch(()=>$('full').hidden=true)}else $('full').hidden=true;
 
@@ -217,7 +247,7 @@ orchestra().catch(()=>{});
     if(old){$('old').textContent="This browser is too old for Tone Hills. On an iPhone or iPad, please update to iOS 16.4 or later. On anything else, please update your browser. If you can't update, try a newer device.";$('old').hidden=false;$('stage').hidden=$('full').hidden=true}
     say(old?"Tone Hills can't run in this browser.":typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
   show();if(from!=='tune'||at.tune>.1)describe();
-  hear();hue();const o=new ResizeObserver(size);o.observe(pic);size();loop();
+  hear();hue();const o=new ResizeObserver(size);o.observe(pic);size();requestAnimationFrame(loop);
   /* a still from the orchestra, worked out in short slices so that nothing freezes */
   let t;try{t=await orchestra()}catch{return}
   show();if(ctx)return;const L=t.getChannelData(0),R=t.numberOfChannels>1?t.getChannelData(1):L;E.th_init(t.sampleRate);rate=t.sampleRate;

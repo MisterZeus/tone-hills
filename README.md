@@ -17,6 +17,10 @@ See sound as you hear it: a real-time sound visualiser for the browser, with a s
 
 Browsers won't load the engine from a file on disk, so serve the folder: `python3 -m http.server 8000`, then open <http://localhost:8000/>. The microphone needs `https://` or `localhost`.
 
+## Is it running smoothly?
+
+Add `#timing` to the address to see how many pictures a second it draws, how long each takes, and whether the sound is arriving late.
+
 ## Tests
 
 - `node --test tests/engine.test.js` checks pitch accuracy, stereo, silence and harmony.

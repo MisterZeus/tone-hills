@@ -27,6 +27,11 @@ test('turning the colours moves the hills but not the white tips or the dark',as
   const red=line(look(120));assert.ok(red[0]>200&&red[2]<90,red);
   for(let d=0;d<360;d+=20){const p=look(d),[r,g,b]=line(p);const y=.2126*(r/255)**2.2+.7152*(g/255)**2.2+.0722*(b/255)**2.2;assert.ok(y<.36,d+' too bright: '+y);assert.deepEqual([...p.subarray(4*(W*60+150),4*(W*60+150)+4)].length,4)}
 });
+test('the shortcut for mono sound ends as soon as the ears differ',async()=>{
+  const e=await load(),at=()=>new Float32Array(e.memory.buffer,e.th_side(),768)[Math.round(72*Math.log2(700/13.75))];
+  play(e,3,t=>[.2*sine(700,t),.2*sine(700,t)]);assert.ok(Math.abs(at())<.01,at());
+  play(e,1,t=>[0,.2*sine(700,t)]);assert.ok(at()>.8,at());play(e,1,t=>[.2*sine(700,t),0]);assert.ok(at()<-.8,at());
+});
 test('silence stays flat',async()=>{const e=await load();play(e,3,()=>[0,0]);assert.ok(Math.max(...heights(e))<1e-4)});
 test('quiet sound is still visible, and loud sound fits',async()=>{
   for(const v of[.004,1]){const e=await load();play(e,2,t=>[v*sine(440,t),v*sine(440,t)]);const h=Math.max(...heights(e));assert.ok(h>.15&&h<=1,v+' gives '+h)}

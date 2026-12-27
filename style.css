@@ -24,6 +24,7 @@ header p{grid-row:2;grid-column:1/-1;margin:0;color:var(--soft)}
 #axis{position:relative;height:24px;font-size:13px;color:var(--soft);overflow:hidden}
 #axis span{position:absolute;transform:translateX(-50%)}
 #read{position:absolute;right:12px;top:8px;font-weight:600;font-variant-numeric:tabular-nums;text-shadow:0 0 6px #000;pointer-events:none}
+#timing{position:absolute;left:10px;right:10px;top:8px;font-size:13px;line-height:1.35;color:#fff;background:#000b;padding:6px 8px;border-radius:6px;font-variant-numeric:tabular-nums;pointer-events:none}#timing[hidden]{display:none}
 #stage:fullscreen{display:flex;flex-direction:column}#stage:fullscreen #pic{flex:1;max-height:none;height:auto}
 /* On a phone held sideways, a pinned picture would fill the screen. */
 @media(max-height:520px){#stage{position:relative}#pic{height:78svh}html{scroll-padding-top:0}}

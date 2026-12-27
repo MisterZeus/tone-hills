@@ -49,14 +49,16 @@ static struct {
   float low, high, lowMax, highMax;
   Track tr[NT];
   float past[PAST][NS], norm[PAST], future[NS], usual[NS];
-  int pastN, step, fill;
+  int pastN, step, fill, apart;
+  float pair[CTX][PAST];       /* how alike each recent step is to each earlier one */
   u32 lines;
   float rate, dt;
   /* history, packed to bytes: level, peak, side, tie */
   u8 hist[LINES][N][4], pulse[LINES][2];
-  u32 tint[LINES][N]; int tintFor[LINES];   /* the same lines as colours, and the switches used */
+  u32 tint[LINES][MAXW]; int tintFor[LINES];   /* the same lines as pixels, and whether they are up to date */
+  float shown[5];
   /* drawing scratch */
-  int ix[MAXW]; float fx[MAXW], cy[MAXW], ch[MAXW], cs[MAXW], ct[MAXW], cp[MAXW], cf[MAXW], slope[MAXW];
+  int ix[MAXW]; float fx[MAXW], cy[MAXW], ch[MAXW], cs[MAXW], ct[MAXW], cp[MAXW], cf[MAXW], slope[MAXW], flat[MAXW]; u32 body[MAXW];
   u32 band[N+1], sky[MAXW]; int fi[MAXW];
   u32 px[MAXW*MAXH];
 } S;
@@ -154,15 +156,15 @@ API(th_init) void th_init(float rate){
 }
 
 /* ---- the filter bank ---- */
-static void bank(int from,int n){
-  for(int c=0;c<2;c++){
+static void bank(int from,int n,int ears){
+  for(int c=0;c<ears;c++){
     const float *x=S.in[c]+from;
     for(int k=0;k<N;k+=8){
       if(!(S.g[k]>0)) break;
       v8 cr=*(v8*)(S.cr+k), ci=*(v8*)(S.ci+k), g=*(v8*)(S.g+k);
       v8 a=*(v8*)(S.z[c][0]+k), b=*(v8*)(S.z[c][1]+k), d=*(v8*)(S.z[c][2]+k), e=*(v8*)(S.z[c][3]+k), t;
       for(int i=0;i<n;i++){
-        t=a*cr-b*ci+g*(x[i]+1e-15f); b=a*ci+b*cr; a=t;    /* the tiny offset avoids slow denormals */
+        t=a*cr-b*ci+g*(x[i]+1e-10f); b=a*ci+b*cr; a=t;    /* the tiny offset avoids slow denormals */
         t=d*cr-e*ci+g*a; e=d*ci+e*cr+g*b; d=t;
       }
       *(v8*)(S.z[c][0]+k)=a; *(v8*)(S.z[c][1]+k)=b; *(v8*)(S.z[c][2]+k)=d; *(v8*)(S.z[c][3]+k)=e;
@@ -204,7 +206,7 @@ static void harmony(void){
     int hit=0; for(int q=0;q<7;q++) if(absf(d-good[q])<.32f) hit=1;
     if(hit){ a->tied=b->tied=1; for(int k=(int)(a->pos+.5f);k<=(int)(b->pos+.5f);k++) want[k]=1; break; }
   }
-  float u=follow(.025f); for(int k=0;k<N;k++) S.tie[k]+=u*(want[k]-S.tie[k]);
+  float u=follow(.025f); for(int k=0;k<N;k++) { S.tie[k]+=u*(want[k]-S.tie[k]); if(S.tie[k]<1e-6f) S.tie[k]=0; }
 }
 
 /* ---- anticipation: find earlier moments like this one, see what came next ---- */
@@ -213,18 +215,15 @@ static void anticipate(void){
   for(int i=0;i<NS;i++) v[i]=0;
   for(int i=0;i<NT;i++) if(S.tr[i].age>8&&S.tr[i].str>.06f){ int s=(int)(S.tr[i].pos/6+.5f); if(s<NS) v[s]=maxf(v[s],S.tr[i].str); }
   for(int i=0;i<NS;i++) q+=v[i]*v[i];
-  S.norm[t]=q; S.pastN++;
+  S.norm[t]=q; int now=S.pastN%CTX, seen=S.pastN<PAST?S.pastN:PAST-1; S.pastN++;
+  for(int lag=8;lag<=seen;lag++){ float *z=S.past[(t-lag+PAST)%PAST],d=0; if(q>0) for(int i=0;i<NS;i++) d+=v[i]*z[i]; S.pair[now][lag]=d; }
   if(q<=0){ for(int i=0;i<NS;i++) S.future[i]*=.8f; return; }
   /* two guesses: the notes this piece keeps using, and what followed the closest earlier moments */
   for(int i=0;i<NS;i++) S.usual[i]+=.006f*(v[i]-S.usual[i]);
   static float sim[PAST]; float best=0,sum=0,out[NS]={0},nu=1e-6f,no=1e-6f,nv=0; int have=S.pastN<PAST-8?S.pastN:PAST-8;
   for(int lag=8;lag<have-CTX;lag++){
     float dot=0,a=1e-6f,b=1e-6f;
-    for(int c=0;c<CTX;c++){
-      float *x=S.past[(t-c+PAST)%PAST],*z=S.past[(t-c-lag+2*PAST)%PAST],d=0,w=1-.07f*c;
-      for(int i=0;i<NS;i++) d+=x[i]*z[i];
-      dot+=w*d; a+=w*S.norm[(t-c+PAST)%PAST]; b+=w*S.norm[(t-c-lag+2*PAST)%PAST];
-    }
+    for(int c=0;c<CTX;c++){ float w=1-.07f*c; dot+=w*S.pair[(now-c+CTX)%CTX][lag]; a+=w*S.norm[(t-c+PAST)%PAST]; b+=w*S.norm[(t-c-lag+2*PAST)%PAST]; }
     sim[lag]=dot/sqrtf_(a*b); best=maxf(best,sim[lag]);
   }
   for(int lag=8;lag<have-CTX;lag++){
@@ -279,7 +278,14 @@ static void step(void){
 
 API(th_feed) void th_feed(int n){
   int i=0; if(n>MAXIN) n=MAXIN;
-  while(i<n){ int m=HOP-S.fill; if(m>n-i) m=n-i; bank(i,m); i+=m; S.fill+=m; if(S.fill==HOP){ S.fill=0; step(); } }
+  while(i<n){
+    int m=HOP-S.fill, same=1; if(m>n-i) m=n-i;
+    for(int k=i;k<i+m;k++) same&=S.in[0][k]==S.in[1][k];
+    /* A microphone is usually mono. Once both ears have matched for a second, one is worked out and copied. */
+    S.apart=same?(S.apart>m?S.apart-m:0):(int)S.rate;
+    if(S.apart) bank(i,m,2); else { bank(i,m,1); __builtin_memcpy(S.z[1],S.z[0],sizeof S.z[0]); }
+    i+=m; S.fill+=m; if(S.fill==HOP){ S.fill=0; step(); }
+  }
 }
 
 /* ---- drawing, straight to pixels ---- */
@@ -309,21 +315,25 @@ API(th_hue) void th_hue(float deg){
 static inline float mix(int u,int ch,float m,float c){ return ink[u][0][ch]+m*(ink[u][1][ch]-ink[u][0][ch])+c*(ink[u][2][ch]-ink[u][0][ch]); }
 
 /* colour one history line; done once, unless the switches change */
-static u32 *tint(int l,int on){
-  u32 *o=S.tint[l]; on&=PEAKS|HARMONY|STEREO; if(S.tintFor[l]==on) return o;
+static u32 *tint(int l,int on,int W,int edge){
+  u32 *o=S.band, *line=S.tint[l]; on&=PEAKS|HARMONY|STEREO; if(S.tintFor[l]==on) return line;
   S.tintFor[l]=on; float ps=(on&PEAKS)?1.f/255:0,ts=(on&HARMONY)?1.f/255:0,ds=(on&STEREO)?1.f/127.5f:0;
-  for(int k=0;k<N;k++){
+  for(int k=S.ix[edge];k<=S.ix[W-1-edge]+1;k++){
     u8 *h=S.hist[l][k]; float lv=h[0]/255.f,pk=h[1]*ps*.8f,ti=h[3]*ts,d=(h[2]-127.5f)*ds, m=clamp((-d-.16f)*1.6f), c=clamp((d-.16f)*1.6f);
     float v=minf(minf(lv*(.5f+1.2f*lv),.8f)+.5f*ti*(.7f+lv),1), r=3+v*mix(2,0,m,c), g=4+v*mix(2,1,m,c), b=12+v*mix(2,2,m,c);
     o[k]=rgb(r+pk*(225-r),g+pk*(232-g),b+pk*(240-b));
   }
-  return o;
+  for(int x=edge;x<W-edge;x++){ u32 p=o[S.ix[x]],q=o[S.ix[x]+1],f=(u32)S.fi[x],e=256-f;
+    line[x]=0xff000000u|((((p&0xff00ff)*e+(q&0xff00ff)*f)>>8)&0xff00ff)|((((p&0xff00)*e+(q&0xff00)*f)>>8)&0xff00); }
+  return line;
 }
 
 API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
   if(!inked) th_hue(0);
   if(W>MAXW)W=MAXW; if(H>MAXH)H=MAXH;
   int hist=on&HISTORY, edge=(on&PULSES)?W/60+3:0, base=hist?(int)(H*.47f):(int)(H*.86f), strip=H/26+4, lineH=H/200+2;
+  float view[5]={W,H,lo,hi,edge}; int moved=0; for(int i=0;i<5;i++){ moved|=view[i]!=S.shown[i]; S.shown[i]=view[i]; }
+  if(moved) for(int l=0;l<LINES;l++) S.tintFor[l]=-1;
   float a=PER*log2f_(lo/F0), b=PER*log2f_(hi/F0), full=base-strip*1.6f, x0=edge, xs=(float)(W-2*edge);
   for(int x=0;x<W;x++){
     float k=a+(b-a)*(x-x0+.5f)/xs; k=minf(maxf(k,1),N-3.01f); int i=(int)k; float t=k-i;
@@ -336,6 +346,8 @@ API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
     S.ct[x]=(on&HARMONY)?S.tie[i]*(1-t)+S.tie[i+1]*t:0; S.cp[x]=0; S.cf[x]=0;
   }
   for(int x=0;x<W;x++){ float d=S.cy[x+1<W?x+1:x]-S.cy[x?x-1:0]; S.slope[x]=1/sqrtf_(1+.25f*d*d); }
+  /* below this height a column is one plain colour, so it needs no blending */
+  for(int x=edge;x<W-edge;x++){ float d=S.cs[x],m=maxf(0,-d),c=maxf(0,d); S.flat[x]=minf(S.ch[x],S.cy[x]-.5f/S.slope[x]); S.body[x]=rgb(mix(0,0,m,c),mix(0,1,m,c),mix(0,2,m,c)); }
   float pb=xs/(b-a);
   for(int i=0;i<NT;i++) if(S.tr[i].age>5&&S.tr[i].str>0){ float c=x0+(S.tr[i].pos-a)*pb,w=maxf(1.2f,pb*1.1f),v=clamp(S.tr[i].str*2.4f)*clamp((S.tr[i].age-5)/8.f);
     for(int x=(int)(c-w-1);x<=(int)(c+w+1);x++) if(x>=edge&&x<W-edge) S.cp[x]=maxf(S.cp[x],v*clamp(w-absf(x-c)+.5f)*(S.tr[i].tied&&(on&HARMONY)?2.f:1.f)); }
@@ -363,6 +375,7 @@ API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
     }
     if(h>tall+1) continue;
     for(int x=edge;x<W-edge;x++){
+      if(h<=S.flat[x]){ o[x]=S.body[x]; continue; }
       if(S.cy[x]<h-1) continue;
       float cov=clamp((S.cy[x]-h)*S.slope[x]+.5f); if(cov<=0) continue;
       u32 p=o[x]; float r=p&255,g=p>>8&255,bl=p>>16&255,d=S.cs[x],m=maxf(0,-d),c=maxf(0,d);
@@ -378,13 +391,10 @@ API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
     if(yy-base<lineH*.5f){ for(int x=0;x<W;x++) o[x]=(x<edge||x>=W-edge)?0xff0c0403u:rgb(ink[0][0][0],ink[0][0][1],ink[0][0][2]); continue; }
     if(!hist||l+2>(int)S.lines||l+2>LINES){ for(int x=0;x<W;x++) o[x]=0xff0c0403u; continue; }
     int i0=(int)((S.lines-1-l)%LINES), i1=(int)((S.lines-2-l+LINES)%LINES);
-    int ka=S.ix[edge], kb=S.ix[W-1-edge]+1;
-    u32 *A=tint(i0,on), *B=tint(i1,on), wb=(u32)(w*fade*256), wa=(u32)(fade*256)-wb;
-    for(int k=ka;k<=kb;k++) S.band[k]=((((A[k]&0xff00ff)*wa+(B[k]&0xff00ff)*wb)>>8)&0xff00ff)|((((A[k]&0xff00)*wa+(B[k]&0xff00)*wb)>>8)&0xff00);
+    u32 *A=tint(i0,on,W,edge), *B=tint(i1,on,W,edge), wb=(u32)(w*fade*256), wa=(u32)(fade*256)-wb;
+    for(int x=edge;x<W-edge;x++) o[x]=0xff000000u|((((A[x]&0xff00ff)*wa+(B[x]&0xff00ff)*wb)>>8)&0xff00ff)|((((A[x]&0xff00)*wa+(B[x]&0xff00)*wb)>>8)&0xff00);
     float pl=S.pulse[i0][0]*.84f*fade*((on&PULSES)!=0), pr=S.pulse[i0][1]*.84f*fade*((on&PULSES)!=0);
     for(int x=0;x<edge;x++) o[x]=rgb(pl+3,pl+4,pl+12);
     for(int x=W-edge;x<W;x++) o[x]=rgb(pr+3,pr+4,pr+12);
-    for(int x=edge;x<W-edge;x++){ u32 p=S.band[S.ix[x]],q=S.band[S.ix[x]+1],f=(u32)S.fi[x],e=256-f;
-      o[x]=0xff000000u|((((p&0xff00ff)*e+(q&0xff00ff)*f)>>8)&0xff00ff)|((((p&0xff00)*e+(q&0xff00)*f)>>8)&0xff00); }
   }
 }
