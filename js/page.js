@@ -109,7 +109,7 @@ function describe(){
   const part=from!=='mic'&&at[from]>.1;       /* paused partway, not about to start */
   say(from==='tune'?(playing?'Playing the built-in tune, on a loop.':part?'The built-in tune is paused.':'The built-in tune is ready. Press Play to hear it.')
     :from==='mic'?(playing?'Listening. Sing, whistle or play something.':'Press Play to start listening.')
-    :playing?file+'. Tap Your music again to choose another file.':file+(part?' is paused.':' is ready. Press Play to hear it.'));
+    :file+(playing?'.':part?' is paused.':' is ready to play.')+' Tap Your music again to choose another file.');
 }
 /* Keep the screen on while playing, as nobody touches it when they're watching or singing. */
 let lock=null;

@@ -88,11 +88,12 @@ with sync_playwright() as pw:
         a = p.evaluate(HASH); p.wait_for_timeout(600); return p.evaluate(HASH) != a
     song = {'name': 'song <i>.wav', 'mimeType': 'audio/wav', 'buffer': beep(12)}
     p.goto(BASE); p.wait_for_timeout(1500); check('nothing is kept to begin with', not p.is_visible('#kept'))
-    p.set_input_files('#file', song); p.wait_for_timeout(600); check('a picked song is kept', p.is_visible('#kept') and 'ready' in now(), now())
+    p.set_input_files('#file', song); p.wait_for_timeout(600); check('a picked song is kept', p.is_visible('#kept') and 'ready' in now() and 'choose another' in now(), now())
     p.click('#pp'); p.wait_for_timeout(3000); p.reload(); p.wait_for_timeout(1500)
     check('it is back after a reload, paused where it was', on() == 'own' and 'song <i>.wav is paused' in now() and p.is_visible('#kept') and p.evaluate('seek.value*1') > 150, [on(), now(), p.evaluate('seek.value')]); check('and the page did not jump', p.evaluate('CLS') < .02, p.evaluate('CLS'))
-    p.click('#pp'); p.wait_for_timeout(700); check('and it carries on playing', moving() and p.evaluate('seek.value*1') > 200, [now(), p.evaluate('seek.value')])
+    p.click('#pp'); p.wait_for_timeout(700); check('and it carries on playing', 'choose another' in now() and moving() and p.evaluate('seek.value*1') > 200, [now(), p.evaluate('seek.value')])
     if AXE: c.new_cdp_session(p).send('Runtime.evaluate', {'expression': pathlib.Path(AXE).read_text()}); v = p.evaluate("axe.run().then(r=>r.violations.map(v=>v.id+' '+v.nodes[0].target))"); check('accessible with a song kept', not v, v)
+    p.click('#pp'); p.wait_for_timeout(200); check('the hint stays when paused', 'paused' in now() and 'choose another' in now(), now()); p.click('#pp'); p.wait_for_timeout(300)
     p.click('#tune'); p.wait_for_timeout(300); check('the note hides with other sources', not p.is_visible('#kept')); p.click('#own'); p.wait_for_timeout(400)
     p.click('#forget'); check('forgetting says so, and keeps playing', not p.is_visible('#kept') and 'forgotten' in now() and moving(), now())
     p.reload(); p.wait_for_timeout(1200); left = p.evaluate("new Promise(r=>{const q=indexedDB.open('tone-hills',1);q.onsuccess=()=>{const g=q.result.transaction('song').objectStore('song').count();g.onsuccess=()=>{q.result.close();r(g.result)}}})")
