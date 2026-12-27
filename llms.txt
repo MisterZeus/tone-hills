@@ -1,0 +1,24 @@
+# Tone Hills
+
+> A free, real-time sound visualiser that runs in the browser. It draws sound the way people hear it, as glowing hills over a flowing history. No sign-up, and sounds are never uploaded.
+
+Play the built-in tune, open an audio file, or use the microphone.
+
+## What the picture shows
+
+- Pitch from left to right, evenly spaced by octave, from 768 resonators (six per semitone)
+- Loudness evened out overall and by pitch range, as hearing does
+- New sound in white, and sound that has continued for a while in blue
+- Peaks: the notes that stand out, followed over time
+- Harmony: brackets joining steady notes a third, fourth, fifth, sixth or octave apart
+- Stereo: cyan for right, magenta for left
+- Pulses: beats in the bass and treble
+- Anticipation: a guess at the next notes, from what the piece has done so far
+
+Each part has its own switch. There are views for music, voice or the full range of hearing.
+
+## Links
+
+- [The page](https://greeky.org/tone-hills/)
+- [Source code](https://github.com/MisterZeus/tone-hills): the engine is one C file with no libraries, compiled to WebAssembly
+- [LibQuincy](https://github.com/demetri/libquincy) by Demetri Spanos, which inspired it

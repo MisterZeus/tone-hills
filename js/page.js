@@ -1,0 +1,120 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+   If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+{
+const $=i=>document.getElementById(i), pic=$('pic'), g=pic.getContext('2d',{alpha:false});
+let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,mode='',dirty=true,scale=1,slow=0,frames=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
+const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,range:$('range').value,sens:$('sens').value,secs:$('secs').value}))}catch{}};
+try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s){on=s.on&255;for(const k of['range','sens','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
+for(const e of document.querySelectorAll('#list input'))e.checked=!!(on&e.id.slice(1));
+$('list').onchange=e=>{const b=+e.target.id.slice(1);on=e.target.checked?on|b:on&~b;axis();dirty=true;save()};
+const say=t=>$('now').textContent=t;
+
+/* drawing */
+function view(){return $('range').value.split(',').map(Number)}
+function axis(){
+  const [lo,hi]=view(),edge=on&16?1/60:0,w=pic.clientWidth,out=[];let last=-99;
+  for(let o=0;o<=9;o++){const f=440*2**(o-4-9/12),x=(edge+(1-2*edge)*Math.log(f/lo)/Math.log(hi/lo))*w;
+    if(x>16&&x<w-16&&x-last>34){const s=document.createElement('span');s.textContent='C'+o;s.style.left=x+'px';out.push(s);last=x}}
+  $('axis').replaceChildren(...out);
+}
+function size(){
+  const r=pic.getBoundingClientRect(),k=Math.min(devicePixelRatio||1,1080/Math.max(r.width,1))*scale,m=Math.max(k,.5);
+  W=Math.max(200,Math.min(1600,Math.round(r.width*m)));H=Math.max(150,Math.min(1200,Math.round(r.height*m)));
+  if(pic.width!==W||pic.height!==H){pic.width=W;pic.height=H;img=null} axis();dirty=true;
+}
+function draw(){
+  const [lo,hi]=view();E.th_render(W,H,lo,Math.min(hi,rate*.47),on,+$('secs').value);
+  if(!img||img.data.buffer!==mem.buffer)img=new ImageData(new Uint8ClampedArray(mem.buffer,E.th_pixels(),W*H*4),W,H);  /* the engine's own pixels, not a copy */
+  g.putImageData(img,0,0);
+}
+function loop(){
+  requestAnimationFrame(loop);
+  if(media&&mode==='file'&&!media.paused&&media.duration&&!$('seek').matches(':active'))$('seek').value=1000*media.currentTime/media.duration;
+  const now=performance.now();while(queue.length&&queue[0][0]<=now)feed(queue[0][1],queue.shift()[2]);
+  if(!dirty)return;dirty=false;const t=performance.now();draw();slow+=performance.now()-t;
+  if(++frames===40){if(slow/40>10&&scale>.6){scale*=.8;size()}frames=slow=0}
+}
+
+/* sound in */
+function feed(l,r){
+  for(let i=0;i<l.length;i+=4096){const n=Math.min(4096,l.length-i),a=new Float32Array(mem.buffer,E.th_in(0),n),b=new Float32Array(mem.buffer,E.th_in(1),n);
+    for(let j=0;j<n;j++){a[j]=l[i+j]*gain;b[j]=r[i+j]*gain}E.th_feed(n)}
+  dirty=true;
+}
+const live=()=>mode==='mic'||(media&&!media.paused);
+/* Bluetooth and some phones play sound a little late, so the picture waits for it. */
+function take(l,r){
+  if(document.hidden||!live())return;
+  if(mode==='mic')return feed(l,r);
+  delay=Math.min(ctx.outputLatency||ctx.baseLatency||0,.5)*1000;
+  if(queue.length>400)queue.length=0;
+  queue.push([performance.now()+delay,l,r]);
+}
+async function audio(){
+  if(ctx){await ctx.resume();return}
+  const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC();
+  if(ctx.sampleRate>50000){ctx.close();ctx=new AC({sampleRate:48000})}   /* the history is sized for ordinary rates */
+  ctx.resume();
+  try{
+    await ctx.audioWorklet.addModule('js/tap.js');
+    tap=new AudioWorkletNode(ctx,'tap',{numberOfOutputs:1,channelCountMode:'max'});tap.port.onmessage=e=>take(...e.data);
+  }catch{                                    /* older or stricter browsers */
+    tap=ctx.createScriptProcessor(1024,2,2);tap.onaudioprocess=e=>take(e.inputBuffer.getChannelData(0).slice(),e.inputBuffer.getChannelData(1).slice());
+  }
+  tap.connect(ctx.destination);              /* the tap itself is silent, but must be connected to run */
+  rate=ctx.sampleRate;
+}
+function stopMic(){if(stream){src.disconnect();stream.getTracks().forEach(t=>t.stop());stream=null}$('mic').setAttribute('aria-pressed','false');$('mic').textContent='Use microphone'}
+function label(){$('pp').textContent=media&&!media.paused?'Pause':'Play'}
+async function open(u,name,kind){
+  await audio();stopMic();
+  if(!media){media=new Audio();mediaNode=ctx.createMediaElementSource(media);mediaNode.connect(tap);mediaNode.connect(ctx.destination);
+    media.onplay=media.onpause=label;media.onerror=()=>{if(mode==='file')say("This browser can't play that file. Try MP3, WAV, Ogg, Opus or FLAC.")}}
+  mode='file';queue.length=0;media.src=u;media.loop=kind==='tune';media.dataset.k=kind;E.th_init(rate);$('bar').hidden=false;$('seek').value=0;
+  say(name);try{await media.play()}catch(e){if(e.name==='NotAllowedError')say('Press play to start.')}label();
+}
+$('tune').onclick=async()=>{
+  if(!E)return;
+  if(!tuneUrl){say('Composing the tune…');await audio();await tuned}
+  open(tuneUrl,'Playing the built-in tune, on a loop.','tune');
+};
+let tuneUrl='';
+$('pp').onclick=async()=>{if(!media)return;if(media.paused){await audio();if(media.ended)E.th_init(rate);media.play().catch(()=>{})}else media.pause()};
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f||!E)return;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);open(url,f.name,'own')};
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&E){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);open(url,f.name,'own')}});
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+$('seek').onfocus=()=>{if(media&&media.duration)$('seek').setAttribute('aria-valuetext',clock(media.currentTime)+' of '+clock(media.duration))};
+$('seek').oninput=()=>{if(media&&media.duration){media.currentTime=media.duration*$('seek').value/1000;$('seek').onfocus()}};
+$('mic').onclick=async()=>{
+  if(!E)return;
+  if(stream){stopMic();mode='';say('Microphone off.');label();return}
+  try{
+    if(!navigator.mediaDevices)throw 0;
+    const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    if(media)media.pause();queue.length=0;await audio();stream=s;mode='mic';$('bar').hidden=true;src=ctx.createMediaStreamSource(s);src.connect(tap);E.th_init(rate);
+    $('mic').setAttribute('aria-pressed','true');$('mic').textContent='Stop microphone';say('Listening. Sing, whistle or play something.');label();
+  }catch(e){say(e&&e.name==='NotFoundError'?'No microphone was found.':"The microphone isn't available here. If you're in the Claude app, open this page in a browser, or check the microphone permission.")}
+};
+
+/* settings */
+const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
+$('sens').oninput=()=>{sens();save()};$('secs').oninput=()=>{secs();dirty=true;save()};$('range').onchange=()=>{axis();dirty=true;save()};
+const point=e=>{const r=pic.getBoundingClientRect(),[lo,hi]=view(),ed=on&16?1/60:0,t=((e.clientX-r.left)/r.width-ed)/(1-2*ed);if(t<0||t>1)return $('read').textContent='';
+  const f=lo*(hi/lo)**t,m=Math.round(69+12*Math.log2(f/440));$('read').textContent=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][(m+120)%12]+(Math.floor(m/12)-1)+'  '+Math.round(f)+' Hz'};
+pic.onpointermove=pic.onpointerdown=point;pic.onpointerleave=()=>$('read').textContent='';
+if(document.fullscreenEnabled){$('full').onclick=()=>$('stage').requestFullscreen().catch(()=>$('full').hidden=true)}else $('full').hidden=true;
+
+/* start */
+const tuned=new Promise(done=>{
+  const got=(t,w)=>{tuneUrl=URL.createObjectURL(new Blob([w],{type:'audio/wav'}));done(t)}, here=()=>{const t=TUNE();got(t,wav(t))};
+  try{const k=new Worker('js/tune.js');k.onmessage=e=>{got(e.data.t,e.data.w);k.terminate()};k.onerror=()=>{k.terminate();here()}}catch{here()}
+});
+(async()=>{
+  try{const f=await fetch('tone-hills.wasm');if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
+  catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['tune','mic','file'])$(b).disabled=true;return}
+  const o=new ResizeObserver(size);o.observe(pic);size();loop();
+  /* a still from the tune, worked out in short slices so that nothing freezes */
+  const t=await tuned;if(mode||ctx)return;E.th_init(t.sr);rate=t.sr;
+  for(let a=Math.round(t.sr*10.3),z=a+Math.round(t.sr*4.25);a<z&&!ctx;a+=4096){feed(t.L.subarray(a,a+4096),t.R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}
+})();
+}

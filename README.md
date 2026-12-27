@@ -1,16 +1,26 @@
 # Tone Hills
 
-See sound the way you hear it: a real-time sound visualiser in one web page, with a small C engine compiled to WebAssembly.
+See sound the way you hear it: a real-time sound visualiser for the browser, with a small C engine compiled to WebAssembly.
 
-**[Try it at greeky.org/tone-hills](https://greeky.org/tone-hills/)**, or open `index.html` in a browser. Nothing needs installing, and no sound leaves the device.
+**[Try it at greeky.org/tone-hills](https://greeky.org/tone-hills/)**. Nothing needs installing, and no sound leaves your device.
 
 - `tone-hills.c`: the engine. One file, no libraries, no allocation, with all state in one block.
-- `page.html`: the page, with a placeholder for the compiled engine.
-- `build.sh`: compiles the engine (needs clang with the wasm32 target, wasm-ld and Python 3) and writes `index.html`.
+- `tone-hills.wasm`: the compiled engine. After changing the C, run `sh build.sh` to remake it (needs clang with the wasm32 target, and wasm-ld).
+- `js/page.js`: sound input, controls and drawing to the screen.
+- `js/tune.js`: the built-in tune, made from sums of sine waves.
+- `js/tap.js`: passes the sound being played to the page.
+- `js/csp-report.js`: reports anything the page's security policy blocks.
 
-Edit `page.html` or `tone-hills.c`, not `index.html`, then run `sh build.sh`.
+## Running it yourself
 
-Browsers only allow the microphone on `https://` pages or `localhost`.
+Browsers won't load the engine from a file on disk, so serve the folder: `python3 -m http.server 8000`, then open <http://localhost:8000/>. The microphone needs `https://` or `localhost`.
+
+## Tests
+
+- `node --test tests/engine.test.js` checks pitch accuracy, stereo, silence and harmony.
+- `python3 tests/check.py` checks the page in a real browser (needs Playwright for Python). Set `AXE=/path/to/axe.min.js` to include the accessibility checks.
+
+## Credit
 
 Inspired by the README and 2022 conference demo of [LibQuincy](https://github.com/demetri/libquincy) by Demetri Spanos. The code here was written from scratch.
 

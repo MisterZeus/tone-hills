@@ -1,0 +1,53 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+   If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+:root{color-scheme:dark;--night:#03040c;--blue:#1b36e0;--ink:#f3f5ff;--soft:#b9c2ee;--cyan:#5fe6ff;--pink:#ff7df2}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--night);color:var(--ink)}
+html{scroll-padding-top:calc(min(max(44svh,230px),620px) + 32px)}
+body{font:16px/1.5 "Avenir Next","Segoe UI",Roboto,"Helvetica Neue",sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,label.b{min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid #4256c8;background:#0c1236;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+button.main{background:var(--ink);color:#0a1040;border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--cyan);border-color:var(--cyan);color:#04121c}
+:focus-visible,label.b:focus-within{outline:3px solid var(--cyan);outline-offset:2px}
+.w{max-width:1180px;margin:auto;padding-inline:max(16px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap;padding-block:14px 10px}
+h1{font-size:32px;line-height:1.05;margin:0;letter-spacing:-.02em}
+header{position:relative;padding-right:max(110px,calc(4vw + 94px))}
+header p{margin:0;color:var(--soft)}
+#src{position:absolute;right:max(16px,4vw);top:8px;min-height:44px;display:inline-flex;align-items:center;gap:.4em;color:var(--cyan)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#stage{position:sticky;top:0;z-index:2;background:var(--night)}
+#pic{display:block;width:100%;height:44svh;min-height:230px;max-height:620px;touch-action:pan-y}
+#axis{position:relative;height:24px;font-size:13px;color:var(--soft);overflow:hidden}
+#axis span{position:absolute;transform:translateX(-50%)}
+#read{position:absolute;right:12px;top:8px;font-weight:600;font-variant-numeric:tabular-nums;text-shadow:0 0 6px #000;pointer-events:none}
+#stage:fullscreen{display:flex;flex-direction:column}#stage:fullscreen #pic{flex:1;max-height:none;height:auto}
+/* On a phone held sideways, a pinned picture would fill the screen. */
+@media(max-height:520px){#stage{position:relative}#pic{height:78svh}html{scroll-padding-top:0}}
+#play{padding-block:12px 20px;display:grid;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#now{margin:0;color:var(--soft);overflow-wrap:anywhere}
+#bar{flex-wrap:nowrap}#bar[hidden]{display:none}#pp{min-width:88px}#seek{flex:1;height:32px;accent-color:var(--cyan)}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+
+#sw{background:var(--blue);padding-block:28px 36px}
+h2{font-size:26px;line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}
+#list{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:0 36px}
+#list label{display:grid;grid-template-columns:1fr 52px;gap:2px 14px;padding:13px 0;border-top:1px solid #ffffff55;cursor:pointer;min-height:44px;height:100%;align-content:start}
+#list b{font-size:18px}#list small{font-size:15px;line-height:1.45;grid-column:1;color:#e6eaff}
+#list input{appearance:none;grid-column:2;grid-row:1/3;width:52px;height:30px;border-radius:15px;background:#0a1560;border:2px solid #fff;margin:0;cursor:pointer;position:relative}
+#list input::after{content:"";position:absolute;inset:3px auto 3px 3px;width:20px;border-radius:50%;background:#fff}
+#list input:checked{background:#fff}#list input:checked::after{inset:3px 3px 3px auto;background:var(--blue)}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:18px 36px;margin-top:22px}
+.set label{display:grid;gap:4px;font-weight:600}
+.set input{height:44px;accent-color:#fff;width:100%;margin:0}
+.set select{height:44px;border-radius:10px;border:2px solid #fff;background:#0a1560;padding:0 10px;width:100%}
+
+#how{padding-block:32px 44px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px 44px}
+#how p{margin:0 0 12px;max-width:66ch}#how a{color:var(--cyan)}
+#sw p,.set{margin-bottom:0}#sw .lead{margin:0}
+footer{border-top:1px solid #26305f;padding-block:18px 28px}footer a{color:var(--cyan);display:inline-block;padding-block:10px}
+@media(forced-colors:active){#list input{appearance:auto;width:30px}#list input::after{content:none}button[aria-pressed=true]{border:3px solid Highlight}}

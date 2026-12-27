@@ -1,0 +1,25 @@
+const test=require('node:test'),assert=require('node:assert'),fs=require('fs'),path=require('path');
+const RATE=48000,load=async()=>{const {instance}=await WebAssembly.instantiate(fs.readFileSync(path.join(__dirname,'..','tone-hills.wasm')));const e=instance.exports;e.th_init(RATE);return e};
+const play=(e,sec,fn)=>{const l=new Float32Array(e.memory.buffer,e.th_in(0),480),r=new Float32Array(e.memory.buffer,e.th_in(1),480);let n=0;for(let b=0;b<sec*100;b++){for(let i=0;i<480;i++,n++)[l[i],r[i]]=fn(n/RATE);e.th_feed(480)}};
+const heights=e=>new Float32Array(e.memory.buffer,e.th_height(),768),top=y=>{let k=0;y.forEach((v,i)=>{if(v>y[k])k=i});return k};
+const sine=(f,t)=>Math.sin(2*Math.PI*f*t);
+
+for(const f of[55,82.41,440,1046.5,4186])test(f+' Hz is drawn at the right pitch',async()=>{
+  const e=await load();play(e,2,t=>[.2*sine(f,t),.2*sine(f,t)]);const y=heights(e),k=top(y),q=k+.5*(y[k-1]-y[k+1])/(y[k-1]-2*y[k]+y[k+1]);
+  const cents=1200*Math.log2(13.75*2**(q/72)/f);assert.ok(Math.abs(cents)<4,cents+' cents out');
+});
+test('left and right are told apart',async()=>{
+  const e=await load();play(e,1,t=>[.3*sine(300,t),.3*sine(2000,t)]);const s=new Float32Array(e.memory.buffer,e.th_side(),768),at=f=>s[Math.round(72*Math.log2(f/13.75))];
+  assert.ok(at(300)<-.8);assert.ok(at(2000)>.8);
+});
+test('silence stays flat',async()=>{const e=await load();play(e,3,()=>[0,0]);assert.ok(Math.max(...heights(e))<1e-4)});
+test('quiet sound is still visible, and loud sound fits',async()=>{
+  for(const v of[.004,1]){const e=await load();play(e,2,t=>[v*sine(440,t),v*sine(440,t)]);const h=Math.max(...heights(e));assert.ok(h>.15&&h<=1,v+' gives '+h)}
+});
+test('a fifth is joined, a clash is not',async()=>{
+  const two=async f=>{const e=await load();play(e,1.5,t=>{const x=.15*(sine(440,t)+sine(f,t));return[x,x]});return e.th_ties()};
+  assert.equal(await two(659.26),2);assert.equal(await two(622.25),0);
+});
+test('drawing at awkward sizes is safe',async()=>{
+  const e=await load();play(e,.5,t=>[sine(200,t),0]);for(const[w,h]of[[200,150],[1600,1200],[5000,5000],[333,777]])for(const on of[0,255])for(const s of[1,5])e.th_render(w,h,14,22000,on,s);
+});
