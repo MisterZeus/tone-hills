@@ -3,8 +3,10 @@
 {
 const $=i=>document.getElementById(i), pic=$('pic'), g=pic.getContext('2d',{alpha:false});
 let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,from='tune',playing=false,dirty=true,scale=1,times=[],raised=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
-const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,range:$('range').value,sens:$('sens').value,hear:$('hear').value,secs:$('secs').value}))}catch{}};
-try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s){on=s.on&255;for(const k of['range','sens','hear','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
+/* Everything the visitor has set: the switches, sliders, view, source, and their place in the tune. Their song's place is kept with the song. */
+const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,from,tune:at.tune,range:$('range').value,sens:$('sens').value,hear:$('hear').value,secs:$('secs').value}))}catch{}};
+let saved={};
+try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s&&typeof s==='object'){saved=s;if(Number.isInteger(s.on))on=s.on&255;for(const k of['range','sens','hear','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
 for(const e of document.querySelectorAll('#list input'))e.checked=!!(on&e.id.slice(1));
 $('list').onchange=e=>{const b=+e.target.id.slice(1);on=e.target.checked?on|b:on&~b;axis();dirty=true;save()};
 const say=t=>$('now').textContent=t;
@@ -68,7 +70,7 @@ async function audio(){
 }
 /* Play/Pause and the choice of source are separate: changing source keeps playing if it was playing, and stays paused if not. */
 let tuneUrl='',file=null,turn=0,fresh=true;
-const at={tune:0,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
+const at={tune:+saved.tune||0,own:0},len={tune:0,own:0},BTN={tune:$('tune'),mic:$('mic'),own:$('own')};
 /* Browsers never reveal where a file is stored, so the song itself is kept, in this browser's own storage.
    Its name and place are in localStorage too, so that the page can open showing them without waiting. */
 const LIMIT=100e6,SONG='tone-hills-song';
@@ -78,13 +80,14 @@ const store=job=>line=line.catch(()=>{}).then(()=>new Promise((ok,no)=>{   /* on
   r.onsuccess=()=>{const d=r.result,t=d.transaction('song','readwrite'),q=job(t.objectStore('song'));
     t.oncomplete=()=>{d.close();ok(q.result)};t.onabort=()=>{d.close();no(t.error)}}}));
 function place(){                            /* remember how far through the song we are */
-  if(!kept)return;
-  if(from==='own'&&media&&media.duration&&media.src===url){if(playing)at.own=media.currentTime;length=media.duration}
-  try{localStorage.setItem(SONG,JSON.stringify({name:file,at:at.own,length}))}catch{}
+  if(loaded()&&playing)at[from]=media.currentTime;
+  save();
+  if(kept)try{localStorage.setItem(SONG,JSON.stringify({name:file,at:at.own,length:len.own}))}catch{}
 }
-let length=0;
+/* Is the chosen sound the one in the player? Not until it is first played, or after changing source while paused. */
+const loaded=()=>from!=='mic'&&!!media&&!!media.duration&&media.src===(from==='tune'?tuneUrl:url);
 async function keep(f){
-  const mine=++picks;kept=false;length=0;try{localStorage.removeItem(SONG)}catch{}
+  const mine=++picks;kept=false;len.own=0;try{localStorage.removeItem(SONG)}catch{}
   try{
     if(f.size>LIMIT){await store(s=>s.delete('song'));return}
     await store(s=>s.put(f,'song'));if(mine!==picks)return;
@@ -93,7 +96,8 @@ async function keep(f){
 }
 function forget(){picks++;kept=false;try{localStorage.removeItem(SONG)}catch{}return store(s=>s.delete('song')).catch(()=>{})}
 const lost=()=>{forget();file=null;at.own=0;if(from==='own'){from='tune';fresh=true;stopped("Your music from last time couldn't be opened, so here's the built-in tune.")}};
-try{const s=JSON.parse(localStorage.getItem(SONG)||'null');if(s&&s.name){file=String(s.name);at.own=+s.at||0;length=+s.length||0;kept=true;from='own'}}catch{}
+try{const s=JSON.parse(localStorage.getItem(SONG)||'null');if(s&&s.name){file=String(s.name);at.own=+s.at||0;len.own=+s.length||0;kept=true;from='own'}}catch{}
+if(saved.from==='mic'||saved.from==='tune')from=saved.from;
 const restored=kept?store(s=>s.get('song')).catch(()=>null).then(f=>{if(picks)return;if(f)url=URL.createObjectURL(f);else lost()}):Promise.resolve();
 addEventListener('pagehide',place);addEventListener('visibilitychange',()=>{if(document.hidden)place()});
 $('forget').onclick=()=>{forget();show();say(file+' is forgotten. You can still play it until you close or reload this page.');$('own').focus()};
@@ -102,8 +106,8 @@ function show(){
   size();awake();                            /* a paused picture is always drawn at full sharpness */
   $('pp').textContent=playing?'Pause':'Play';
   for(const k in BTN)BTN[k].setAttribute('aria-pressed',k===from);
-  $('seek').toggleAttribute('data-off',from==='mic');$('seek').disabled=from==='mic'||!media||!media.duration;
-  if(from==='own'&&!media&&length)$('seek').value=1000*at.own/length;
+  $('seek').toggleAttribute('data-off',from==='mic');if(loaded())len[from]=media.duration;
+  $('seek').disabled=!len[from];if(!playing)$('seek').value=len[from]?1000*at[from]/len[from]:0;
 }
 function describe(){
   const part=from!=='mic'&&at[from]>.1;       /* paused partway, not about to start */
@@ -120,7 +124,9 @@ async function awake(){
 }
 addEventListener('visibilitychange',awake);
 function halt(){                             /* stop whatever is sounding, and let go of the microphone */
-  if(media){if(from!=='mic')at[from]=media.currentTime;media.pause();place()}
+  if(loaded())at[from]=media.currentTime;
+  if(media)media.pause();
+  place();
   if(stream){src.disconnect();stream.getTracks().forEach(t=>t.stop());stream=null}
 }
 function stopped(why){playing=false;place();show();if(why)say(why);else describe()}
@@ -152,9 +158,9 @@ async function start(){
 }
 function choose(k){
   const was=playing;turn++;halt();queue.length=0;fresh=fresh||k!==from||k==='own';from=k;playing=false;
-  $('seek').value=0;show();if(was)start();else describe();
+  save();show();if(was)start();else describe();
 }
-function pick(f){if(!f||!E)return;if(from==='own'){halt();if(media)media.removeAttribute('src')}if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);file=f.name;choose('own');at.own=0;keep(f);describe()}
+function pick(f){if(!f||!E)return;if(from==='own'){halt();if(media)media.removeAttribute('src')}if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);file=f.name;choose('own');at.own=0;keep(f);show();describe()}
 $('pp').onclick=()=>{if(!E)return;if(playing){turn++;halt();stopped()}else start()};
 BTN.tune.onclick=()=>{if(E&&from!=='tune')choose('tune')};
 BTN.mic.onclick=()=>{if(E&&from!=='mic')choose('mic')};
@@ -162,8 +168,9 @@ BTN.own.onclick=()=>{if(!E)return;if(file&&from!=='own')choose('own');else $('fi
 $('file').onchange=e=>{const f=e.target.files[0];pick(f);e.target.value=''};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();pick(e.dataTransfer.files[0])});
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-$('seek').onfocus=()=>{if(media&&media.duration)$('seek').setAttribute('aria-valuetext',clock(media.currentTime)+' of '+clock(media.duration))};
-$('seek').oninput=()=>{if(media&&media.duration){media.currentTime=media.duration*$('seek').value/1000;at[from]=media.currentTime;$('seek').onfocus()}};
+$('seek').onfocus=()=>{if(len[from])$('seek').setAttribute('aria-valuetext',clock(playing&&loaded()?media.currentTime:at[from])+' of '+clock(len[from]))};
+$('seek').oninput=()=>{if(!len[from])return;at[from]=len[from]*$('seek').value/1000;if(loaded())media.currentTime=at[from];$('seek').onfocus()};
+$('seek').onchange=place;
 
 /* settings */
 const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();
@@ -187,10 +194,10 @@ const tuned=new Promise(done=>{
 (async()=>{
   try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
   catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
-  if(from==='own'){show();describe()}
+  show();if(from!=='tune'||at.tune>.1)describe();
   hear();const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the tune, worked out in short slices so that nothing freezes */
-  const t=await tuned;if(ctx)return;E.th_init(t.sr);rate=t.sr;
+  const t=await tuned;len.tune=t.L.length/t.sr;show();if(ctx)return;E.th_init(t.sr);rate=t.sr;
   for(let a=Math.round(t.sr*10.3),z=a+Math.round(t.sr*4.25);a<z&&!ctx;a+=4096){feed(t.L.subarray(a,a+4096),t.R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}
 })();
 }
