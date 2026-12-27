@@ -18,7 +18,7 @@
 <meta name="theme-color" content="#03040c">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <!-- Before the policy: Chrome requests nothing below it until csp-report.js has run. -->
-<link rel="stylesheet" href="style.css?v=374934e6">
+<link rel="stylesheet" href="style.css?v=f8db28b1">
 <link rel="preload" href="tone-hills.wasm?v=82de8f6c" as="fetch" crossorigin>
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://gc.zgo.at; style-src 'self'; img-src 'self' https://greeky.goatcounter.com; media-src 'self' blob:; connect-src 'self' greeky.report-uri.com https://greeky.goatcounter.com; upgrade-insecure-requests">
@@ -27,7 +27,7 @@
 "reportUri" : "https://greeky.report-uri.com/r/d/csp/enforce"}
 </script>
 <script src="js/csp-report.js"></script>
-<script defer src="js/page.js?v=fa219dee"></script>
+<script defer src="js/page.js?v=49555b51"></script>
 <script data-goatcounter="https://greeky.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js"
   integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ" crossorigin="anonymous"></script>
 </head>
@@ -38,7 +38,7 @@
 <div id="stage"><canvas id="pic" role="img" aria-label="Live picture of the sound: low notes on the left, high notes on the right"></canvas><div id="axis" aria-hidden="true"></div><div id="read"></div><div id="timing" hidden></div></div>
 <section id="play" class="w">
   <div class="row" id="bar">
-    <button class="main" id="pp">Play</button>
+    <button class="main" id="pp" aria-keyshortcuts="Space">Play</button>
     <input type="range" autocomplete="off" id="seek" min="0" max="1000" value="0" aria-label="Position in the sound" disabled>
     <button id="full">Full screen</button>
   </div>
@@ -49,6 +49,7 @@
   </div>
   <input type="file" id="file" accept="audio/*,video/*,.opus,.flac,.ogg" hidden>
   <p id="now" role="status">This is a still from Beethoven’s Egmont overture. Press Play to set it moving.</p>
+  <p id="keys">You can also press <kbd>Space</kbd> to play or pause.</p>
   <p id="kept" hidden>Kept in this browser for next time. <button id="forget">Forget it</button></p>
   <noscript><p>Tone Hills listens and draws with JavaScript, so it needs scripts switched on.</p></noscript>
 </section>

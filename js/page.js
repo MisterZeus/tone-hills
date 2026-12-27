@@ -212,6 +212,22 @@ $('seek').onfocus=()=>{if(len[from])$('seek').setAttribute('aria-valuetext',cloc
 $('seek').oninput=()=>{if(!len[from])return;at[from]=len[from]*$('seek').value/1000;if(loaded())media.currentTime=at[from];$('seek').onfocus()};
 $('seek').onchange=place;
 
+/* Space plays or pauses, but only where it has no other job. A focused button, switch or menu keeps it, and once the Play
+   button is out of sight it scrolls the page as usual. Sliders make no use of Space, so it works on those. */
+let held=false;                              /* Space went down as Play/Pause, and hasn't come up yet */
+const spare=()=>{
+  if(document.fullscreenElement)return true;
+  const a=document.activeElement;if(a&&a!==document.body&&a.type!=='range')return false;
+  const r=$('pp').getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===$('pp');
+};
+addEventListener('keydown',e=>{
+  if(e.key!==' '||e.defaultPrevented||e.shiftKey||e.ctrlKey||e.altKey||e.metaKey||$('pp').disabled)return;
+  if(!held&&(e.repeat||!spare()))return;
+  e.preventDefault();if(!e.repeat){held=true;$('pp').click()}
+});
+addEventListener('keyup',e=>{if(e.key===' '&&held){held=false;e.preventDefault()}});      /* so that a button focused in full screen isn't pressed too */
+addEventListener('blur',()=>held=false);
+
 /* settings */
 const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();
 /* The dashed line in the loudness diagram moves with the slider: it is that share of the way from flat to the Talking curve. */
