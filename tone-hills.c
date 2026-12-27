@@ -34,6 +34,7 @@ typedef struct {
   float pos, str; int age, miss, tied;
   float at, move;              /* where it was last seen, and how far it had moved */
   float clear, rough; int sure;/* how far it stands above its surroundings, how jerkily it moves, and whether it is a real note */
+  float home, wander;          /* where it has been lately, and how far it strays from there */
 } Track;
 
 static struct {
@@ -41,6 +42,7 @@ static struct {
   float cr[N], ci[N], g[N];
   float z[2][4][N];
   float weight[N], smooth[N], freq[N];
+  int wait[N];                 /* steps a peak must last before it counts as a note */
   float in[2][MAXIN];
   /* per band results */
   float e[2][N];               /* smoothed energy, left and right */
@@ -149,6 +151,7 @@ API(th_init) void th_init(float rate){
     if(f>rate*.48f){ continue; }                     /* above what this rate can hold */
     /* Width in Hz: proportional to pitch in the bass, levelling off higher up. */
     float bw=.1f*f/(1+f/700)+.008f*f+1.2f;
+    S.wait[k]=(int)maxf(16,400/bw);
     double r=exp_(-3.14159265*bw/rate),s,c,w=6.283185307179586*f/rate;
     sincos_(w,&s,&c);
     S.cr[k]=(float)(r*c); S.ci[k]=(float)(r*s); S.g[k]=(float)(1-r);
@@ -194,8 +197,9 @@ static void peaks(void){
     }
     if(best>=0){ Track*t=S.tr+best; float move=p-t->at;
       t->rough+=.06f*(absf(move-t->move)-t->rough); t->clear+=.06f*((v-maxf(lo,hi))/v-t->clear); t->at=p; t->move=move;
+      t->home+=.03f*(p-t->home); t->wander+=.03f*(absf(p-t->home)-t->wander);
       t->pos+=.45f*(p-t->pos); t->str+=.4f*(v-t->str); t->age++; t->miss=0; seen[best]=1; }
-    else if(free>=0&&weak<v){ S.tr[free]=(Track){.pos=p,.str=v,.age=1,.at=p,.rough=1}; seen[free]=1; }
+    else if(free>=0&&weak<v){ S.tr[free]=(Track){.pos=p,.str=v,.age=1,.at=p,.rough=1,.home=p}; seen[free]=1; }
   }
   for(int i=0;i<NT;i++) if(!seen[i]&&S.tr[i].str>0){ S.tr[i].str*=.86f; if(++S.tr[i].miss>8) S.tr[i]=(Track){0}; }
 }
@@ -203,11 +207,12 @@ static void peaks(void){
 /* ---- harmony: real notes that sit at a consonant distance ----
  * Noise is full of passing bumps, and some always happen to be a third or a fifth apart. But they are shallow and
  * jump about, while notes stand clear and move smoothly, even with vibrato. So a peak has to earn its place, and
- * keeps it until it is clearly gone. */
+ * keeps it until it is clearly gone. Bass resonators are slow, so noise changes slowly there too, and looks more like
+ * a note: low peaks have to last longer, about 0.3 s at 50 Hz. Tuned with a recording made on a train. */
 static void harmony(void){
   static const float good[]={3,4,5,7,8,9,12};
   int o[NT],n=0; float want[N];
-  for(int i=0;i<NT;i++){ Track *t=S.tr+i; t->tied=0; t->sure=t->age>=16&&t->clear-.6f*t->rough>(t->sure?.1f:.2f); if(t->sure&&t->str>.075f){ int j=n++; while(j>0&&S.tr[o[j-1]].pos>S.tr[i].pos){o[j]=o[j-1];j--;} o[j]=i; } }
+  for(int i=0;i<NT;i++){ Track *t=S.tr+i; t->tied=0; t->sure=t->age>=S.wait[(int)t->pos]&&t->clear-.6f*t->rough-.05f*t->wander>(t->sure?.1f:.2f); if(t->sure&&t->str>.075f){ int j=n++; while(j>0&&S.tr[o[j-1]].pos>S.tr[i].pos){o[j]=o[j-1];j--;} o[j]=i; } }
   for(int k=0;k<N;k++) want[k]=0;
   for(int i=0;i<n;i++) for(int j=i+1;j<n;j++){
     Track *a=S.tr+o[i],*b=S.tr+o[j]; float d=(b->pos-a->pos)/6;
