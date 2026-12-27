@@ -1,5 +1,6 @@
 """Draws the two hearing diagrams and writes them into index.html. Run: python3 tools/diagrams.py
-Bark band edges: Zwicker (1961). Equal-loudness curves: the formula and table in ISO 226:2003."""
+Bark band edges: Zwicker (1961). Equal-loudness curves: the formula and table in ISO 226:2003.
+The 2023 edition differs by at most 0.6 dB (about 1 unit on this drawing), but its full table isn't openly published."""
 import math, pathlib, re
 PAGE = pathlib.Path(__file__).resolve().parent.parent / 'index.html'
 EDGES = [20, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000, 15500]
