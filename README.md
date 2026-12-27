@@ -17,6 +17,46 @@ See sound as you hear it: a real-time sound visualiser for the browser, with a s
 
 Browsers won't load the engine from a file on disk, so serve the folder: `python3 -m http.server 8000`, then open <http://localhost:8000/>. The microphone needs `https://` or `localhost`.
 
+## Using the engine in your own project
+
+`tone-hills.c` works by itself. Its opening comment explains how it works and what each word means, and the settings are named at the top.
+
+From JavaScript:
+
+```js
+const { instance } = await WebAssembly.instantiateStreaming(fetch('tone-hills.wasm'));
+const engine = instance.exports;
+engine.th_init(48000);                               // your sample rate
+
+// as sound arrives, up to 8192 samples at a time, from -1 to 1
+const left  = new Float32Array(engine.memory.buffer, engine.th_input(0), 8192);
+const right = new Float32Array(engine.memory.buffer, engine.th_input(1), 8192);
+left.set(leftSamples); right.set(rightSamples);
+engine.th_feed(leftSamples.length);
+
+// whenever you want a picture: 800 x 600, from 55 to 8,000 Hz, everything on, 3 seconds of history
+engine.th_render(800, 600, 55, 8000, 255, 3);
+const pixels = new Uint8ClampedArray(engine.memory.buffer, engine.th_pixels(), 800 * 600 * 4);
+canvas.getContext('2d').putImageData(new ImageData(pixels, 800, 600), 0, 0);
+```
+
+From C, with GCC or Clang, put `#include "tone-hills.c"` in one of your files and call the same functions.
+
+| Function | What it does |
+|---|---|
+| `th_init(sample_rate)` | Starts, or starts afresh |
+| `th_input(ear)` | Where to write samples: 0 is left, 1 is right |
+| `th_feed(count)` | Listens to them |
+| `th_render(width, height, lowest_hz, highest_hz, features, seconds)` | Draws the picture |
+| `th_pixels()` | The picture, as RGBA |
+| `th_set_hearing_match(amount)` | How closely to match hearing, 0 to 1 |
+| `th_set_hue(degrees)` | Turns the colours |
+| `th_heights()`, `th_sides()` | The height and side of each of the 768 bands |
+| `th_notes()`, `th_expected_notes()` | The strength of each of 128 semitones, heard and expected |
+| `th_note_steps()` | Goes up when `th_notes()` is new |
+| `th_pulse(treble)` | The strength of the beat: 0 for bass, 1 for treble |
+| `th_harmony_count()` | How many notes are harmonising |
+
 ## Is it running smoothly?
 
 Add `#timing` to the address to see how many pictures a second it draws, how long each takes, and whether the sound is arriving late.

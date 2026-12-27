@@ -69,7 +69,7 @@ function measure(now,gap,work){
 /* sound in */
 let ears=null;
 function feed(l,r,at=0,count=l.length){
-  if(!ears||ears[0].buffer!==mem.buffer)ears=[0,1].map(c=>new Float32Array(mem.buffer,E.th_in(c),8192));
+  if(!ears||ears[0].buffer!==mem.buffer)ears=[0,1].map(c=>new Float32Array(mem.buffer,E.th_input(c),8192));
   const [a,b]=ears;
   while(count>0){const n=Math.min(4096,count);for(let j=0;j<n;j++){a[j]=l[at+j]*gain;b[j]=r[at+j]*gain}E.th_feed(n);at+=n;count-=n}
   dirty=true;
@@ -205,7 +205,7 @@ $('seek').onchange=place;
 const sens=()=>{gain=10**($('sens').value/20);$('sens').setAttribute('aria-valuetext',(+$('sens').value>0?'+':'')+$('sens').value+' decibels')};sens();
 /* The dashed line in the loudness diagram moves with the slider: it is that share of the way from flat to the Talking curve. */
 const hear=()=>{const v=+$('hear').value,p=$('talk').getAttribute('points').split(' ').map(q=>q.split(',').map(Number)),flat=+$('talk').dataset.flat;
-  $('hearv').textContent=v;$('hear').setAttribute('aria-valuetext',v+' percent');if(E)E.th_match(v/100);
+  $('hearv').textContent=v;$('hear').setAttribute('aria-valuetext',v+' percent');if(E)E.th_set_hearing_match(v/100);
   $('ours').setAttribute('points',p.map(([x,y])=>x+','+(flat+(y-flat)*v/100).toFixed(1)).join(' '));dirty=true};
 hear();$('hear').oninput=()=>{hear();save()};
 /* The three colours turn together, and the descriptions name what they have become. */
@@ -213,7 +213,7 @@ const NAMES=[[14,'red'],[42,'orange'],[66,'yellow'],[100,'lime'],[144,'green'],[
 const called=h=>NAMES.find(n=>(h%360+360)%360<n[0])[1];
 const hue=()=>{const v=+$('hue').value,c={mid:called(232+v),left:called(296+v),right:called(188+v)};
   for(const k in c)for(const e of document.querySelectorAll('.c-'+k))e.textContent=c[k];
-  $('hue').setAttribute('aria-valuetext',`${c.mid}, with ${c.right} for right and ${c.left} for left`);if(E)E.th_hue(v);dirty=true};
+  $('hue').setAttribute('aria-valuetext',`${c.mid}, with ${c.right} for right and ${c.left} for left`);if(E)E.th_set_hue(v);dirty=true};
 hue();$('hue').oninput=()=>{hue();save()};
 const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
 $('sens').oninput=()=>{sens();save()};$('secs').oninput=()=>{secs();dirty=true;save()};$('range').onchange=()=>{axis();dirty=true;save()};

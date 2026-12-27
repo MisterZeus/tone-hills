@@ -48,7 +48,7 @@ def loud():
     return svg(284, 'Four equal-loudness curves. Each one is high at the bass end, dips lowest around 3,000 to 4,000 hertz, and rises again in the high treble, so deep bass needs far more decibels to sound as loud. The curves are steepest for quiet sounds. A dashed line shows how far Tone Hills follows the curve for talking, as set by the Match your hearing slider.', ''.join(o))
 
 if __name__ == '__main__':
-    c = (PAGE.parent / 'tone-hills.c').read_text(); rows = re.findall(r'\{([\d.]+)f?,(-?[\d.]+)f?\}', c[c.index('HEAR[][2]'):c.index('static float match')])
+    c = (PAGE.parent / 'tone-hills.c').read_text(); rows = re.findall(r'\{([\d.]+)f?, (-?[\d.]+)f?\}', c[c.index('HEARING_CURVE[][2]'):c.index('static float hearing_match')])
     assert [(float(f), float(v)) for f, v in rows[1:-1]] == list(zip(F, talking())), 'the table in tone-hills.c is out of step'
     s = PAGE.read_text()
     for name, art in (('bark', bark()), ('loud', loud())):

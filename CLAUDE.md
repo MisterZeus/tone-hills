@@ -2,6 +2,7 @@
 
 - Plain English and British spelling.
 - The page's Content Security Policy forbids inline scripts, `<style>` blocks and `style` attributes. Set styles from script through `element.style`.
+- `tone-hills.c` is also meant as a library for other people: plain names, one idea per line, and comments that say why. If a `th_` function changes, update its table in `README.md`, `js/page.js` and the tests.
 - After changing `tone-hills.c`, run `sh build.sh` and commit `tone-hills.wasm` with it.
 - After changing the CSS, scripts, sounds or engine, run `python3 stamp.py`, which updates the `?v=` marks in `index.html`.
 - The hearing diagrams in `index.html` are written by `python3 tools/diagrams.py`. If the resonator widths or weighting in `tone-hills.c` change, update its `width` and `talking` too, and the figures quoted in the text.
