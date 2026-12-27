@@ -285,19 +285,43 @@ API(th_feed) void th_feed(int n){
 /* ---- drawing, straight to pixels ---- */
 static inline u32 rgb(float r,float g,float b){ return 0xff000000u|(u32)minf(b,255)<<16|(u32)minf(g,255)<<8|(u32)minf(r,255); }
 
+/* The three colours, for the hills, the glow and the history: middle, stronger on the left, stronger on the right. */
+static const float INK[3][3][3]={{{28,58,255},{243,58,255},{28,223,255}},{{20,34,243},{250,34,243},{20,230,243}},{{20,40,238},{245,40,238},{20,225,238}}};
+static float ink[3][3][3]; static int inked;
+
+/* Turn every colour the same number of degrees round the colour wheel. Yellows and greens look far
+ * brighter than blue, so they are toned down to keep the white tips clear. */
+API(th_hue) void th_hue(float deg){
+  while(deg<0) deg+=360;
+  while(deg>=360) deg-=360;
+  for(int u=0;u<3;u++) for(int j=0;j<3;j++){
+    const float *a=INK[u][j]; float *o=ink[u][j], r=a[0],g=a[1],b=a[2],hi=maxf(r,maxf(g,b)),lo=minf(r,minf(g,b)),d=hi-lo,h;
+    if(deg==0){ o[0]=r; o[1]=g; o[2]=b; continue; }
+    h=(b>=r&&b>=g)?4+(r-g)/d:(r>=g)?(g-b)/d:2+(b-r)/d;
+    h+=deg/60; while(h<0) h+=6; while(h>=6) h-=6;
+    for(int c=0;c<3;c++){ float x=h-2*c; if(x>3) x-=6; if(x<-3) x+=6; o[c]=lo+d*clamp(2-absf(x)); }
+    float l=.2126f*powf_(o[0]/255,2.2f)+.7152f*powf_(o[1]/255,2.2f)+.0722f*powf_(o[2]/255,2.2f), most=j?.62f:.34f;
+    if(l>most){ float k=powf_(most/l,.4545f); for(int c=0;c<3;c++) o[c]*=k; }
+  }
+  inked=1; for(int l=0;l<LINES;l++) S.tintFor[l]=-1;
+}
+/* the colour for a sound this far to the left (m) or right (c), one channel at a time */
+static inline float mix(int u,int ch,float m,float c){ return ink[u][0][ch]+m*(ink[u][1][ch]-ink[u][0][ch])+c*(ink[u][2][ch]-ink[u][0][ch]); }
+
 /* colour one history line; done once, unless the switches change */
 static u32 *tint(int l,int on){
   u32 *o=S.tint[l]; on&=PEAKS|HARMONY|STEREO; if(S.tintFor[l]==on) return o;
   S.tintFor[l]=on; float ps=(on&PEAKS)?1.f/255:0,ts=(on&HARMONY)?1.f/255:0,ds=(on&STEREO)?1.f/127.5f:0;
   for(int k=0;k<N;k++){
     u8 *h=S.hist[l][k]; float lv=h[0]/255.f,pk=h[1]*ps*.8f,ti=h[3]*ts,d=(h[2]-127.5f)*ds, m=clamp((-d-.16f)*1.6f), c=clamp((d-.16f)*1.6f);
-    float v=minf(minf(lv*(.5f+1.2f*lv),.8f)+.5f*ti*(.7f+lv),1), r=3+v*(20+225*m), g=4+v*(40+185*c), b=12+v*238;
+    float v=minf(minf(lv*(.5f+1.2f*lv),.8f)+.5f*ti*(.7f+lv),1), r=3+v*mix(2,0,m,c), g=4+v*mix(2,1,m,c), b=12+v*mix(2,2,m,c);
     o[k]=rgb(r+pk*(225-r),g+pk*(232-g),b+pk*(240-b));
   }
   return o;
 }
 
 API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
+  if(!inked) th_hue(0);
   if(W>MAXW)W=MAXW; if(H>MAXH)H=MAXH;
   int hist=on&HISTORY, edge=(on&PULSES)?W/60+3:0, base=hist?(int)(H*.47f):(int)(H*.86f), strip=H/26+4, lineH=H/200+2;
   float a=PER*log2f_(lo/F0), b=PER*log2f_(hi/F0), full=base-strip*1.6f, x0=edge, xs=(float)(W-2*edge);
@@ -323,7 +347,7 @@ API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
   for(int x=0;x<W;x++){
     float d=S.cs[x],m=maxf(0,-d),c=maxf(0,d),v=0; tall=maxf(tall,S.cy[x]);
     if(on&AURORA){ v=S.cy[x]/full; v=minf((.13f+v)*v*2.1f,.8f); }
-    S.sky[x]=(x<edge||x>=W-edge)?rgb(3,4,12):rgb(3+v*(20+230*m),4+v*(34+196*c),12+v*243);
+    S.sky[x]=(x<edge||x>=W-edge)?rgb(3,4,12):rgb(3+v*mix(1,0,m,c),4+v*mix(1,1,m,c),12+v*mix(1,2,m,c));
   }
   for(int yy=0;yy<base;yy++){
     u32 *o=S.px+yy*W; float h=base-yy-.5f; __builtin_memcpy(o,S.sky,(unsigned long)W*4);
@@ -343,15 +367,15 @@ API(th_render) void th_render(int W,int H,float lo,float hi,int on,float secs){
       float cov=clamp((S.cy[x]-h)*S.slope[x]+.5f); if(cov<=0) continue;
       u32 p=o[x]; float r=p&255,g=p>>8&255,bl=p>>16&255,d=S.cs[x],m=maxf(0,-d),c=maxf(0,d);
       float u=clamp((h-S.ch[x])/(S.cy[x]-S.ch[x]+1.5f)); u=u*(1.6f-.6f*u);
-      float R1=28+215*m,G1=58+165*c; R1+=u*(250-R1); G1+=u*(250-G1);
-      o[x]=rgb(r+cov*(R1-r),g+cov*(G1-g),bl+cov*(255-bl));
+      float R1=mix(0,0,m,c),G1=mix(0,1,m,c),B1=mix(0,2,m,c); R1+=u*(250-R1); G1+=u*(250-G1); B1+=u*(255-B1);
+      o[x]=rgb(r+cov*(R1-r),g+cov*(G1-g),bl+cov*(B1-bl));
     }
   }
   /* history: newest at the top, flowing down */
   float lps=S.rate/(HOP*2.f), phase=((S.step&1)*HOP+S.fill)/(HOP*2.f); int nh=H-base;
   for(int yy=base;yy<H;yy++){
     u32 *o=S.px+yy*W; float t=(yy-base+.5f)/nh, q=t*secs*lps+phase; int l=(int)q; float w=q-l, fade=t>.7f?(1-t)/.3f:1;
-    if(yy-base<lineH*.5f){ for(int x=0;x<W;x++) o[x]=(x<edge||x>=W-edge)?0xff0c0403u:rgb(28,58,255); continue; }
+    if(yy-base<lineH*.5f){ for(int x=0;x<W;x++) o[x]=(x<edge||x>=W-edge)?0xff0c0403u:rgb(ink[0][0][0],ink[0][0][1],ink[0][0][2]); continue; }
     if(!hist||l+2>(int)S.lines||l+2>LINES){ for(int x=0;x<W;x++) o[x]=0xff0c0403u; continue; }
     int i0=(int)((S.lines-1-l)%LINES), i1=(int)((S.lines-2-l+LINES)%LINES);
     int ka=S.ix[edge], kb=S.ix[W-1-edge]+1;

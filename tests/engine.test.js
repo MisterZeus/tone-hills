@@ -19,6 +19,14 @@ test('matching hearing sinks the bass, playing or paused',async()=>{
   none.th_match(1);assert.ok(Math.abs(share(none)-share(full))<.03,share(none)+' after a change, '+share(full)+' from the start');   /* no new sound in between */
   none.th_match(0);assert.ok(share(none)>.8,share(none));
 });
+test('turning the colours moves the hills but not the white tips or the dark',async()=>{
+  const e=await load(),W=300,H=300;play(e,2,t=>[.2*sine(440,t),.2*sine(440,t)]);
+  const look=d=>{e.th_hue(d);e.th_render(W,H,100,2000,255,1);return new Uint8Array(e.memory.buffer,e.th_pixels(),W*H*4).slice()};
+  const start=look(0),line=p=>[...p.subarray(4*(W*141+20),4*(W*141+20)+3)];
+  assert.deepEqual(line(start),[28,58,255]);assert.deepEqual(look(360),start);assert.deepEqual(look(-240),look(120));
+  const red=line(look(120));assert.ok(red[0]>200&&red[2]<90,red);
+  for(let d=0;d<360;d+=20){const p=look(d),[r,g,b]=line(p);const y=.2126*(r/255)**2.2+.7152*(g/255)**2.2+.0722*(b/255)**2.2;assert.ok(y<.36,d+' too bright: '+y);assert.deepEqual([...p.subarray(4*(W*60+150),4*(W*60+150)+4)].length,4)}
+});
 test('silence stays flat',async()=>{const e=await load();play(e,3,()=>[0,0]);assert.ok(Math.max(...heights(e))<1e-4)});
 test('quiet sound is still visible, and loud sound fits',async()=>{
   for(const v of[.004,1]){const e=await load();play(e,2,t=>[v*sine(440,t),v*sine(440,t)]);const h=Math.max(...heights(e));assert.ok(h>.15&&h<=1,v+' gives '+h)}

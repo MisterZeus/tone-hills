@@ -4,9 +4,9 @@
 const $=i=>document.getElementById(i), pic=$('pic'), g=pic.getContext('2d',{alpha:false});
 let on=255,E,mem,rate=48000,ctx,tap,src,stream,media,mediaNode,from='tune',playing=false,dirty=true,scale=1,times=[],raised=0,url='',gain=1,W=0,H=0,img,delay=0,queue=[];
 /* Everything the visitor has set: the switches, sliders, view, source, and their place in the tune. Their song's place is kept with the song. */
-const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,from,tune:at.tune,range:$('range').value,sens:$('sens').value,hear:$('hear').value,secs:$('secs').value}))}catch{}};
+const save=()=>{try{localStorage.setItem('tone-hills',JSON.stringify({on,from,tune:at.tune,range:$('range').value,sens:$('sens').value,hear:$('hear').value,hue:$('hue').value,secs:$('secs').value}))}catch{}};
 let saved={};
-try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s&&typeof s==='object'){saved=s;if(Number.isInteger(s.on))on=s.on&255;for(const k of['range','sens','hear','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
+try{const s=JSON.parse(localStorage.getItem('tone-hills')||'null');if(s&&typeof s==='object'){saved=s;if(Number.isInteger(s.on))on=s.on&255;for(const k of['range','sens','hear','hue','secs'])if(s[k]!=null)$(k).value=s[k];if(!$('range').value)$('range').selectedIndex=0}}catch{}
 for(const e of document.querySelectorAll('#list input'))e.checked=!!(on&e.id.slice(1));
 $('list').onchange=e=>{const b=+e.target.id.slice(1);on=e.target.checked?on|b:on&~b;axis();dirty=true;save()};
 const say=t=>$('now').textContent=t;
@@ -179,6 +179,13 @@ const hear=()=>{const v=+$('hear').value,p=$('talk').getAttribute('points').spli
   $('hearv').textContent=v;$('hear').setAttribute('aria-valuetext',v+' percent');if(E)E.th_match(v/100);
   $('ours').setAttribute('points',p.map(([x,y])=>x+','+(flat+(y-flat)*v/100).toFixed(1)).join(' '));dirty=true};
 hear();$('hear').oninput=()=>{hear();save()};
+/* The three colours turn together, and the descriptions name what they have become. */
+const NAMES=[[14,'red'],[42,'orange'],[66,'yellow'],[100,'lime'],[144,'green'],[174,'turquoise'],[202,'cyan'],[218,'sky blue'],[252,'blue'],[278,'purple'],[318,'magenta'],[345,'pink'],[361,'red']];
+const called=h=>NAMES.find(n=>(h%360+360)%360<n[0])[1];
+const hue=()=>{const v=+$('hue').value,c={mid:called(232+v),left:called(296+v),right:called(188+v)};
+  for(const k in c)for(const e of document.querySelectorAll('.c-'+k))e.textContent=c[k];
+  $('hue').setAttribute('aria-valuetext',`${c.mid}, with ${c.right} for right and ${c.left} for left`);if(E)E.th_hue(v);dirty=true};
+hue();$('hue').oninput=()=>{hue();save()};
 const secs=()=>{$('secsv').textContent=$('secs').value;$('secs').setAttribute('aria-valuetext',$('secs').value+' seconds')};secs();
 $('sens').oninput=()=>{sens();save()};$('secs').oninput=()=>{secs();dirty=true;save()};$('range').onchange=()=>{axis();dirty=true;save()};
 const point=e=>{const r=pic.getBoundingClientRect(),[lo,hi]=view(),ed=on&16?1/60:0,t=((e.clientX-r.left)/r.width-ed)/(1-2*ed);if(t<0||t>1)return $('read').textContent='';
@@ -195,7 +202,7 @@ const tuned=new Promise(done=>{
   try{const f=await fetch(document.querySelector('link[as=fetch]').href);if(!f.ok)throw 0;const r=await WebAssembly.instantiate(await f.arrayBuffer());E=r.instance.exports;mem=E.memory}
   catch{say(typeof WebAssembly==='undefined'?"Tone Hills needs WebAssembly, which this browser is blocking. If you use NoScript or a strict security setting, allow it for this page and reload.":"The sound engine didn't load. Check your connection and any script blocker, such as NoScript, then reload.");for(const b of['pp','tune','mic','own'])$(b).disabled=true;return}
   show();if(from!=='tune'||at.tune>.1)describe();
-  hear();const o=new ResizeObserver(size);o.observe(pic);size();loop();
+  hear();hue();const o=new ResizeObserver(size);o.observe(pic);size();loop();
   /* a still from the tune, worked out in short slices so that nothing freezes */
   const t=await tuned;len.tune=t.L.length/t.sr;show();if(ctx)return;E.th_init(t.sr);rate=t.sr;
   for(let a=Math.round(t.sr*10.3),z=a+Math.round(t.sr*4.25);a<z&&!ctx;a+=4096){feed(t.L.subarray(a,a+4096),t.R.subarray(a,a+4096));if((a/4096&1)===0)await new Promise(r=>setTimeout(r))}

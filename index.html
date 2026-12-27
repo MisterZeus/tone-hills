@@ -18,8 +18,8 @@
 <meta name="theme-color" content="#03040c">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <!-- Before the policy: Chrome requests nothing below it until csp-report.js has run. -->
-<link rel="stylesheet" href="style.css?v=83190db4">
-<link rel="preload" href="tone-hills.wasm?v=075dd5f2" as="fetch" crossorigin>
+<link rel="stylesheet" href="style.css?v=34e88100">
+<link rel="preload" href="tone-hills.wasm?v=fc71b98e" as="fetch" crossorigin>
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://gc.zgo.at; style-src 'self'; img-src 'self' https://greeky.goatcounter.com; media-src 'self' blob:; connect-src 'self' greeky.report-uri.com https://greeky.goatcounter.com; upgrade-insecure-requests">
 <script type="text/json" id="csp-report-uri">
@@ -28,7 +28,7 @@
 </script>
 <script src="js/csp-report.js"></script>
 <script defer src="js/tune.js?v=fedc154f"></script>
-<script defer src="js/page.js?v=761ebfb8"></script>
+<script defer src="js/page.js?v=77772e15"></script>
 <script data-goatcounter="https://greeky.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js"
   integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ" crossorigin="anonymous"></script>
 </head>
@@ -57,10 +57,10 @@
   <h2>What the picture shows</h2>
   <p class="lead">Low notes sit on the left and high notes on the right. Switch parts off to see what each one adds.</p>
   <ul id="list">
-    <li><label for="p128"><b id="n128">New sound</b><small id="d128">White tips mark sound that has just arrived. Blue is sound you have already got used to.</small><input type="checkbox" role="switch" id="p128" autocomplete="off" aria-labelledby="n128" aria-describedby="d128" checked></label></li>
+    <li><label for="p128"><b id="n128">New sound</b><small id="d128">White tips mark sound that has just arrived. Sound you have already got used to is <span class="c-mid">blue</span>.</small><input type="checkbox" role="switch" id="p128" autocomplete="off" aria-labelledby="n128" aria-describedby="d128" checked></label></li>
     <li><label for="p1"><b id="n1">Peaks</b><small id="d1">Pale ticks and trails follow the notes that stand out.</small><input type="checkbox" role="switch" id="p1" autocomplete="off" aria-labelledby="n1" aria-describedby="d1" checked></label></li>
-    <li><label for="p4"><b id="n4">Harmony</b><small id="d4">White brackets join steady notes a third, fourth, fifth, sixth or octave apart. The space between them fills with blue as they flow down.</small><input type="checkbox" role="switch" id="p4" autocomplete="off" aria-labelledby="n4" aria-describedby="d4" checked></label></li>
-    <li><label for="p32"><b id="n32">Stereo</b><small id="d32">Cyan means a pitch is stronger on the right, and magenta means it is stronger on the left. Mono sound stays blue.</small><input type="checkbox" role="switch" id="p32" autocomplete="off" aria-labelledby="n32" aria-describedby="d32" checked></label></li>
+    <li><label for="p4"><b id="n4">Harmony</b><small id="d4">White brackets join steady notes a third, fourth, fifth, sixth or octave apart. The space between them fills with <span class="c-mid">blue</span> as they flow down.</small><input type="checkbox" role="switch" id="p4" autocomplete="off" aria-labelledby="n4" aria-describedby="d4" checked></label></li>
+    <li><label for="p32"><b id="n32">Stereo</b><small id="d32">A pitch that is stronger on the right turns <span class="c-right">cyan</span>, and one that is stronger on the left turns <span class="c-left">magenta</span>. Mono sound stays <span class="c-mid">blue</span>.</small><input type="checkbox" role="switch" id="p32" autocomplete="off" aria-labelledby="n32" aria-describedby="d32" checked></label></li>
     <li><label for="p16"><b id="n16">Pulses</b><small id="d16">Bars at the edges flash on beats: bass on the left, treble on the right.</small><input type="checkbox" role="switch" id="p16" autocomplete="off" aria-labelledby="n16" aria-describedby="d16" checked></label></li>
     <li><label for="p64"><b id="n64">Anticipation</b><small id="d64">Faint green marks along the top guess the next notes, from what this piece has done so far. It improves as the music repeats.</small><input type="checkbox" role="switch" id="p64" autocomplete="off" aria-labelledby="n64" aria-describedby="d64" checked></label></li>
     <li><label for="p8"><b id="n8">Glow</b><small id="d8">The light behind the peaks brightens with each pitch.</small><input type="checkbox" role="switch" id="p8" autocomplete="off" aria-labelledby="n8" aria-describedby="d8" checked></label></li>
@@ -70,6 +70,7 @@
     <label for="range">Pitches shown<select id="range" autocomplete="off"><option value="28,14000">Music</option><option value="65,6000">Voice</option><option value="14,22000">Everything</option></select></label>
     <label for="sens">Sensitivity<input type="range" autocomplete="off" id="sens" min="-12" max="12" step="1" value="0"></label>
     <label for="hear"><span>Match your hearing: <span id="hearv">40</span>%</span><input type="range" autocomplete="off" id="hear" min="0" max="100" step="5" value="40"></label>
+    <label for="hue"><span>Colour: <span class="c-mid">blue</span></span><input type="range" autocomplete="off" id="hue" min="-180" max="180" step="4" value="0"></label>
     <label for="secs"><span>History: <span id="secsv">2</span> seconds</span><input type="range" autocomplete="off" id="secs" min="1" max="5" step=".5" value="2"></label>
   </div>
 </div></section>

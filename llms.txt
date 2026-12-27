@@ -11,7 +11,7 @@ Play the built-in tune, open an audio file, or use the microphone.
 - New sound in white, and sound that has continued for a while in blue
 - Peaks: the notes that stand out, followed over time
 - Harmony: brackets joining steady notes a third, fourth, fifth, sixth or octave apart
-- Stereo: cyan for right, magenta for left
+- Stereo: cyan for right, magenta for left (a Colour slider turns all the colours round the colour wheel)
 - Pulses: beats in the bass and treble
 - Anticipation: a guess at the next notes, from what the piece has done so far
 
