@@ -51,6 +51,7 @@ with sync_playwright() as pw:
         check(tag + ' opens with a still', p.evaluate(HASH) != blank); check(tag + ' nothing jumps', p.evaluate('CLS') < .02, p.evaluate('CLS'))
         check(tag + ' no sideways scroll', p.evaluate('document.documentElement.scrollWidth') <= w)
         clash = p.evaluate(CLASH); check(tag + ' nothing in the header overlaps', not clash, clash)
+        clash = p.evaluate("[...document.querySelectorAll('figure svg')].flatMap(s=>{const o=s.getBoundingClientRect(),r=[...s.querySelectorAll('text')].map(t=>[t.textContent,t.getBoundingClientRect()]);return r.flatMap(([a,x],i)=>[...r.slice(i+1).filter(([b,y])=>x.left<y.right&&y.left<x.right&&x.top<y.bottom-3&&y.top<x.bottom-3).map(([b])=>a+' on '+b),...(x.left<o.left-1||x.right>o.right+1||x.top<o.top-3||x.bottom>o.bottom+1?[a+' cut off']:[])])})"); check(tag + ' diagram labels are clear', not clash, clash)
         small = p.evaluate("[...document.querySelectorAll('button,input,select,#src')].filter(e=>e.offsetParent&&(e.offsetHeight<24||e.offsetWidth<24)).map(e=>e.id)"); check(tag + ' targets big enough', not small, small)
         on = lambda: p.evaluate("[...document.querySelectorAll('#from button')].filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.id).join()")
         pp = lambda: p.text_content('#pp'); now = lambda: p.text_content('#now')

@@ -9,6 +9,7 @@ See sound as you hear it: a real-time sound visualiser for the browser, with a s
 - `js/page.js`: sound input, controls and drawing to the screen.
 - `js/tune.js`: the built-in tune, made from sums of sine waves.
 - `js/tap.js`: passes the sound being played to the page.
+- `tools/diagrams.py`: draws the two hearing diagrams from published figures and writes them into `index.html`.
 - `stamp.py`: run it after changing the CSS, scripts or engine. It marks each file in `index.html`, so browsers never mix old and new ones.
 - `js/csp-report.js`: reports anything the page's security policy blocks.
 

@@ -51,8 +51,12 @@ h2{font-size:26px;line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}
 .set input{height:44px;width:100%;margin:0}
 .set select{height:44px;border-radius:10px;border:2px solid #fff;background:#0a1560;padding:0 10px;width:100%}
 
-#how{padding-block:32px 44px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px 44px}
-#how p{margin:0 0 12px;max-width:66ch}#how a{color:var(--cyan)}
+#how{padding-block:32px 44px}#how p{margin:0 0 14px;max-width:66ch}#how a{color:var(--cyan)}
+#how h2:not(:first-child){margin-top:34px}h3{font-size:20px;line-height:1.2;margin:14px 0 8px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px 48px;margin-block:8px 6px}
+figure{margin:18px 0}figure svg{display:block;width:100%;max-width:560px;height:auto;font-size:13px;fill:#b9c2ee}
+figure .k{fill:#fff;font-weight:600}figure .t{fill:var(--cyan);font-weight:600}figure .h{paint-order:stroke;stroke:var(--night);stroke-width:4px;stroke-linejoin:round}
+figcaption{font-size:14px;color:var(--soft);margin-top:8px}
 #sw p,.set{margin-bottom:0}#sw .lead{margin:0}
 footer{border-top:1px solid #26305f;padding-block:18px 28px}footer a{color:var(--cyan);display:inline-block;padding-block:10px}
 @media(forced-colors:active){#list input{appearance:auto;width:30px}#list input::after{content:none}button[aria-pressed=true]{border:3px solid Highlight}}
