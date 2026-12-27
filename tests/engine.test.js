@@ -32,6 +32,12 @@ test('the shortcut for mono sound ends as soon as the ears differ',async()=>{
   play(e,3,t=>[.2*sine(700,t),.2*sine(700,t)]);assert.ok(Math.abs(at())<.01,at());
   play(e,1,t=>[0,.2*sine(700,t)]);assert.ok(at()>.8,at());play(e,1,t=>[.2*sine(700,t),0]);assert.ok(at()<-.8,at());
 });
+test('noise is not taken for harmony, but a chord over noise is',async()=>{
+  let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/1073741823.5-1;
+  const joined=async chord=>{const e=await load();let lo=0,n=0;const f=t=>{lo+=.02*(rnd()-lo);const x=lo*1.5+.02*rnd()+(chord?.06*(sine(220,t)+sine(277.18,t)+sine(329.63,t)):0);return[x,x]};
+    play(e,2,f);for(let i=0;i<200;i++){play(e,.03,f);n+=e.th_ties()>0}return n/200};
+  const noise=await joined(false),chord=await joined(true);assert.ok(noise<.5,'noise joined '+noise);assert.ok(chord>.95,'chord joined '+chord);
+});
 test('silence stays flat',async()=>{const e=await load();play(e,3,()=>[0,0]);assert.ok(Math.max(...heights(e))<1e-4)});
 test('quiet sound is still visible, and loud sound fits',async()=>{
   for(const v of[.004,1]){const e=await load();play(e,2,t=>[v*sine(440,t),v*sine(440,t)]);const h=Math.max(...heights(e));assert.ok(h>.15&&h<=1,v+' gives '+h)}

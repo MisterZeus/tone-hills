@@ -30,7 +30,11 @@ typedef float v8 __attribute__((vector_size(32)));
 
 enum { PEAKS=1, HISTORY=2, HARMONY=4, AURORA=8, PULSES=16, STEREO=32, FUTURE=64, NEWNESS=128 };
 
-typedef struct { float pos, str; int age, miss, tied; } Track;
+typedef struct {
+  float pos, str; int age, miss, tied;
+  float at, move;              /* where it was last seen, and how far it had moved */
+  float clear, rough; int sure;/* how far it stands above its surroundings, how jerkily it moves, and whether it is a real note */
+} Track;
 
 static struct {
   /* filter bank: two resonators in series per band and per ear */
@@ -188,17 +192,22 @@ static void peaks(void){
       if(S.tr[i].str>0){ float d=absf(S.tr[i].pos-p); if(!seen[i]&&d<bd){bd=d;best=i;} }
       if(!seen[i]&&S.tr[i].str<weak){weak=S.tr[i].str;free=i;}
     }
-    if(best>=0){ Track*t=S.tr+best; t->pos+=.45f*(p-t->pos); t->str+=.4f*(v-t->str); t->age++; t->miss=0; seen[best]=1; }
-    else if(free>=0&&weak<v){ S.tr[free]=(Track){p,v,1,0,0}; seen[free]=1; }
+    if(best>=0){ Track*t=S.tr+best; float move=p-t->at;
+      t->rough+=.06f*(absf(move-t->move)-t->rough); t->clear+=.06f*((v-maxf(lo,hi))/v-t->clear); t->at=p; t->move=move;
+      t->pos+=.45f*(p-t->pos); t->str+=.4f*(v-t->str); t->age++; t->miss=0; seen[best]=1; }
+    else if(free>=0&&weak<v){ S.tr[free]=(Track){.pos=p,.str=v,.age=1,.at=p,.rough=1}; seen[free]=1; }
   }
   for(int i=0;i<NT;i++) if(!seen[i]&&S.tr[i].str>0){ S.tr[i].str*=.86f; if(++S.tr[i].miss>8) S.tr[i]=(Track){0}; }
 }
 
-/* ---- harmony: steady notes that sit at a consonant distance ---- */
+/* ---- harmony: real notes that sit at a consonant distance ----
+ * Noise is full of passing bumps, and some always happen to be a third or a fifth apart. But they are shallow and
+ * jump about, while notes stand clear and move smoothly, even with vibrato. So a peak has to earn its place, and
+ * keeps it until it is clearly gone. */
 static void harmony(void){
   static const float good[]={3,4,5,7,8,9,12};
   int o[NT],n=0; float want[N];
-  for(int i=0;i<NT;i++){ S.tr[i].tied=0; if(S.tr[i].age>=16&&S.tr[i].str>.075f){ int j=n++; while(j>0&&S.tr[o[j-1]].pos>S.tr[i].pos){o[j]=o[j-1];j--;} o[j]=i; } }
+  for(int i=0;i<NT;i++){ Track *t=S.tr+i; t->tied=0; t->sure=t->age>=16&&t->clear-.6f*t->rough>(t->sure?.1f:.2f); if(t->sure&&t->str>.075f){ int j=n++; while(j>0&&S.tr[o[j-1]].pos>S.tr[i].pos){o[j]=o[j-1];j--;} o[j]=i; } }
   for(int k=0;k<N;k++) want[k]=0;
   for(int i=0;i<n;i++) for(int j=i+1;j<n;j++){
     Track *a=S.tr+o[i],*b=S.tr+o[j]; float d=(b->pos-a->pos)/6;
